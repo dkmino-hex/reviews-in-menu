@@ -1,3 +1,35 @@
 .env
-frontend/node_modules/
-frontend/dist/
+.env.*
+!.env.example
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Dependencies, builds, and uploaded photos
+node_modules/
+/frontend/dist/
+*.tsbuildinfo
+/backend/api
+/backend/api.exe
+/backend/photos/
+/photos/
+
+# Local tests and reports
+*_test.go
+/frontend/tests/
+/frontend/**/*.test.*
+/frontend/**/*.spec.*
+coverage/
+coverage.out
+*.test.exe
+playwright-report/
+test-results/
+
+# Temporary Compose audit stacks
+/.rb-flow-*.yaml
+/.rbqa-*.yaml
+/.rbqa-*.env
