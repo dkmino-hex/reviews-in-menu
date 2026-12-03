@@ -136,7 +136,13 @@ export function DishPage({ id, user }: { id: string; user: User | null | undefin
       <p>{dish.price} ₽ {dish.portion && ` · ${dish.portion} ${dish.unit === "g" ? "г" : "мл"}`}</p>
       <DishFeedback dish={dish} />
       {user?.role === "visitor" && <section>
-        <ReviewForm submit={input => json(`/dishes/${dish.id}/reviews`, "POST", input)} saved={() => setRevision(n => n + 1)} />
+        {dish.my_review_state === "removed" ? <p>Повторная публикация отзыва на это блюдо закрыта модератором.</p>
+          : dish.my_review_state === "hidden" ? <p>Ваш отзыв скрыт. Причину можно посмотреть в профиле.</p>
+          : dish.my_review_state === "published" ? <p>Ваш отзыв опубликован. Изменить его можно в профиле.</p>
+          : <ReviewForm submit={input => json(`/dishes/${dish.id}/reviews`, "POST", input)} saved={() => {
+            setDish({ ...dish, my_review_state: "published" });
+            setRevision(n => n + 1);
+          }} />}
         <p><a href="#/profile">Мои отзывы</a></p>
       </section>}
       {user === null && <p><a href="#/login">Войдите, чтобы оставить отзыв</a></p>}

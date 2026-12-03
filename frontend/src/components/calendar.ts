@@ -1,5 +1,10 @@
 export function dateISO(date: Date) { return date.toISOString().slice(0, 10); }
 
+export function validReportPeriod(from: string, to: string) {
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+  return days >= 1 && days <= 365;
+}
+
 export function monthDays(month: string) {
   const first = new Date(`${month}-01T12:00:00Z`);
   const start = new Date(first);

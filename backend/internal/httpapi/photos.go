@@ -78,6 +78,9 @@ func (s server) changePhoto(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(ctx, "SELECT image_key FROM dish WHERE id=$1 FOR UPDATE", id).Scan(&previous); err != nil {
 			return err
 		}
+		if previous == nil && key == nil {
+			return nil
+		}
 		if _, err := tx.Exec(ctx, "UPDATE dish SET image_key=$2 WHERE id=$1", id, key); err != nil {
 			return err
 		}

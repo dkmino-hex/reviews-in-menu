@@ -38,6 +38,7 @@ type dish struct {
 	RatingCount   int64           `json:"rating_count"`
 	ReviewExcerpt *string         `json:"review_excerpt"`
 	Opinions      json.RawMessage `json:"opinions"`
+	MyReviewState *string         `json:"my_review_state,omitempty"`
 }
 
 const opinionPeriod = `created_at >= (((now() AT TIME ZONE 'Europe/Moscow')::date-29)::timestamp AT TIME ZONE 'Europe/Moscow')
@@ -68,7 +69,7 @@ const dishSource = ` FROM dish d CROSS JOIN LATERAL (
 
 func readDish(row pgx.CollectableRow) (dish, error) {
 	var d dish
-	err := row.Scan(&d.ID, &d.CategoryID, &d.Name, &d.Description, &d.Ingredients, &d.Price, &d.Portion, &d.Unit, &d.Photo, &d.Aliases, &d.AverageRating, &d.RatingCount, &d.ReviewExcerpt, &d.Opinions)
+	err := row.Scan(&d.ID, &d.CategoryID, &d.Name, &d.Description, &d.Ingredients, &d.Price, &d.Portion, &d.Unit, &d.Photo, &d.Aliases, &d.AverageRating, &d.RatingCount, &d.ReviewExcerpt, &d.Opinions, &d.MyReviewState)
 	if d.Photo != nil {
 		*d.Photo = "/api/v1/photos/" + *d.Photo
 	}
@@ -147,12 +148,14 @@ func (s server) dishes(w http.ResponseWriter, r *http.Request) {
 		}
 		categoryID = id
 	}
-	if utf8.RuneCountInString(q) > 120 || strings.ContainsRune(q, 0) {
+	if !utf8.ValidString(q) || utf8.RuneCountInString(q) > 120 || strings.ContainsRune(q, 0) {
 		fail(w, 400, "Неверный запрос поиска")
 		return
 	}
-	rows, err := s.db.Query(r.Context(), "SELECT "+dishColumns+dishSource+`
-        WHERE ($1=0 OR d.category_id=$1) AND strpos(lower(d.name),lower($2))>0
+	rows, err := s.db.Query(r.Context(), "SELECT "+dishColumns+", NULL::text"+dishSource+`
+        WHERE ($1::bigint=0 OR d.category_id=$1)
+          AND (strpos(lower(d.name),lower($2))>0 OR EXISTS (
+              SELECT 1 FROM dish_alias WHERE dish_id=d.id AND strpos(lower(alias),lower($2))>0))
         ORDER BY d.name,d.id LIMIT 21 OFFSET $3`, categoryID, q, (page-1)*20)
 	if err != nil {
 		internal(w, err)
@@ -171,7 +174,13 @@ func (s server) dish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := s.db.Query(r.Context(), "SELECT "+dishColumns+dishSource+" WHERE d.id=$1", id)
+	rows, err := s.db.Query(r.Context(), "SELECT "+dishColumns+`, (
+        SELECT r.publication_state FROM review r
+        JOIN app_session s ON s.user_id=r.author_id
+        JOIN app_user u ON u.id=s.user_id
+        WHERE r.dish_id=d.id AND r.publication_state IN ('published','hidden','removed')
+          AND s.token_hash=$2 AND s.expires_at>now() AND NOT u.blocked
+    )`+dishSource+" WHERE d.id=$1", id, sessionHash(r))
 	if err != nil {
 		internal(w, err)
 		return

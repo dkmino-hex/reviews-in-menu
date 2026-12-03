@@ -22,7 +22,7 @@ func (s server) ratingAnalytics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, fromErr := time.Parse(time.DateOnly, q.Get("from"))
 	to, toErr := time.Parse(time.DateOnly, q.Get("to"))
-	if fromErr != nil || toErr != nil || from.Year() < 1 || to.Before(from) || to.After(from.AddDate(0, 0, 365)) {
+	if fromErr != nil || toErr != nil || from.Year() < 1 || to.Before(from) || to.After(from.AddDate(0, 0, 364)) {
 		fail(w, 400, "Укажите период от 1 до 365 календарных дней")
 		return
 	}

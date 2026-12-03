@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, APIError, message, type User } from "./api/client";
 import { Auth, Profile } from "./pages/Account";
@@ -15,22 +15,47 @@ function App() {
   const [route, setRoute] = useState(location.hash.slice(1));
   const [user, setUser] = useState<User | null | undefined>();
   const [error, setError] = useState("");
+  const sessionRequest = useRef<AbortController | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     const update = () => setRoute(location.hash.slice(1));
     window.addEventListener("hashchange", update);
-    const controller = new AbortController();
-    api<User>("/me", { signal: controller.signal }).then(setUser).catch(e => {
-      if (controller.signal.aborted) return;
-      if (!(e instanceof APIError && e.status === 401)) setError(message(e));
-      setUser(null);
-    });
-    return () => { window.removeEventListener("hashchange", update); controller.abort(); };
+    function checkSession() {
+      sessionRequest.current?.abort();
+      const controller = new AbortController();
+      sessionRequest.current = controller;
+      setUser(undefined);
+      api<User>("/me", { signal: controller.signal }).then(next => {
+        if (!controller.signal.aborted) setUser(next);
+      }).catch(e => {
+        if (controller.signal.aborted) return;
+        if (!(e instanceof APIError && e.status === 401)) setError(message(e));
+        setUser(null);
+      });
+    }
+    checkSession();
+    channel.current = new BroadcastChannel("reviews-session");
+    channel.current.onmessage = checkSession;
+    window.addEventListener("reviews-session-check", checkSession);
+    return () => {
+      window.removeEventListener("hashchange", update);
+      window.removeEventListener("reviews-session-check", checkSession);
+      sessionRequest.current?.abort();
+      channel.current?.close();
+    };
   }, []);
+
+  function updateUser(next: User | null) {
+    sessionRequest.current?.abort();
+    setUser(next);
+    setError("");
+    channel.current?.postMessage("refresh");
+  }
 
   async function logout() {
     setError("");
-    try { await api("/auth/logout", { method: "POST" }); setUser(null); location.hash = "#/"; }
+    try { await api("/auth/logout", { method: "POST" }); updateUser(null); location.hash = "#/"; }
     catch (e) { setError(message(e)); }
   }
 
@@ -50,13 +75,13 @@ function App() {
     </nav></header>
     <main>
       {error && <p role="alert">{error}</p>}
-      {route === "/login" || route === "/register" ? <Auth key={route} register={route === "/register"} onLogin={setUser} />
+      {route === "/login" || route === "/register" ? <Auth key={route} register={route === "/register"} onLogin={updateUser} />
         : route === "/profile" || route === "/admin" ? (
           user === undefined ? <p role="status">Проверяем сеанс…</p>
             : !user ? <p><a href="#/login">Войдите в аккаунт</a></p>
-            : route === "/profile" ? <Profile user={user} onUpdate={setUser} />
+            : route === "/profile" ? <Profile key={user.id} user={user} onUpdate={updateUser} />
             : user.role === "admin" ? <Admin /> : <p>Доступно администратору.</p>
-        ) : id ? <DishPage key={id} id={id} user={user} /> : <Menu key={category} selectedCategory={category} />}
+        ) : id ? <DishPage key={`${id}-${user?.id ?? "guest"}`} id={id} user={user} /> : <Menu key={category} selectedCategory={category} />}
     </main>
   </>;
 }

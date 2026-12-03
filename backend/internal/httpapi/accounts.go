@@ -102,7 +102,7 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if len(in.Password) > 128 || len(in.Login) > 256 {
+	if len(in.Password) > 128 || len(in.Login) > 256 || strings.ContainsRune(in.Login, 0) {
 		fail(w, 401, "Неверный логин или пароль")
 		return
 	}
@@ -279,12 +279,15 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE app_user SET blocked=$2 WHERE id=$1 AND role='visitor'", id, *in.Blocked)
-		if err != nil {
+		var blocked bool
+		if err := tx.QueryRow(ctx, "SELECT blocked FROM app_user WHERE id=$1 AND role='visitor' FOR UPDATE", id).Scan(&blocked); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+		if blocked == *in.Blocked {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, "UPDATE app_user SET blocked=$2 WHERE id=$1", id, *in.Blocked); err != nil {
+			return err
 		}
 		action := "visitor.unblock"
 		if *in.Blocked {

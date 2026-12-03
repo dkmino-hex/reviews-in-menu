@@ -2,10 +2,13 @@ openapi: "3.1.0"
 info:
   title: "Review Breaker API"
   version: "0.2.0"
+  description: "Для маршрутов /admin/ требуется сеанс администратора. Регистрация создаёт посетителя."
+security: []
 servers: [{"url":"/api/v1"}]
 paths:
   "/health":
     get:
+      summary: Проверить состояние API
       operationId: "getHealth"
       responses:
         "200":
@@ -26,6 +29,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/categories":
     get:
+      summary: Получить категории меню
       operationId: "listCategories"
       responses:
         "200":
@@ -44,6 +48,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/dishes":
     get:
+      summary: Найти блюда
       operationId: "listDishes"
       parameters: [{"name":"q","in":"query","required":false,"schema":{"type":"string"}},{"name":"category","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}}]
       responses:
@@ -69,6 +74,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/dishes/{id}":
     get:
+      summary: Открыть карточку блюда
       operationId: "getDish"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       responses:
@@ -86,6 +92,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/dishes/{id}/reviews":
     get:
+      summary: Прочитать комментарии к блюду
       operationId: listDishReviews
       description: "Опубликованные комментарии, сначала по helpful-unhelpful, затем по helpful и дате. Голосовать могут авторизованные пользователи, кроме автора."
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000,"default":1}}]
@@ -117,6 +124,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
     post:
+      summary: Оставить отзыв о блюде
       operationId: "createReview"
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
@@ -186,6 +194,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/reviews/{id}/helpfulness":
     put:
+      summary: Изменить свой голос за комментарий
       operationId: voteReviewHelpfulness
       description: "Один изменяемый голос авторизованного пользователя (посетителя или администратора) на опубликованный непустой комментарий. Свой отзыв оценивать нельзя. При редактировании текста или оценки голоса сбрасываются."
       security: [{"session":[]}]
@@ -213,6 +222,7 @@ paths:
         "404": {description: "Опубликованный комментарий не найден"}
   "/me/reviews":
     get:
+      summary: Получить свои отзывы
       operationId: listMyReviews
       security: [{"session":[]}]
       parameters: [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000,"default":1}}]
@@ -251,6 +261,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   "/me/reviews/{id}":
     patch:
+      summary: Редактировать свой отзыв
       operationId: editMyReview
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
@@ -294,10 +305,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
     delete:
+      summary: Удалить свой отзыв
       operationId: deleteMyReview
       security: [{"session":[]}]
-      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","schema":{"type":"integer","minimum":1,"maximum":2147483647},"description":"Версия отзыва на момент подтверждения удаления"}]
       responses:
+        "409": {description: "Отзыв изменился после загрузки"}
         "204":
           description: "Отзыв удалён"
         "400":
@@ -326,6 +339,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   "/me/reviews/{id}/replace":
     post:
+      summary: Заменить отзыв новым
       operationId: replaceMyReview
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
@@ -377,9 +391,10 @@ paths:
                 $ref: "#/components/schemas/Error"
   "/admin/rating-analytics":
     get:
+      summary: Посмотреть аналитику оценок
       operationId: "getRatingAnalytics"
       security: [{"session":[]}]
-      description: "Статистика по действующим опубликованным отзывам. Границы дат включительны в часовом поясе Europe/Moscow. Максимум 366 календарных дней."
+      description: "Статистика по действующим опубликованным отзывам. Границы дат включительны в часовом поясе Europe/Moscow. Максимум 365 календарных дней."
       parameters:
         - {name: "from", in: "query", required: true, schema: {type: "string", format: "date"}}
         - {name: "to", in: "query", required: true, schema: {type: "string", format: "date"}}
@@ -398,6 +413,7 @@ paths:
         "403": {description: "Доступно администратору"}
   "/admin/reviews":
     get:
+      summary: Получить отзывы для модерации
       operationId: listModerationReviews
       security: [{"session":[]}]
       parameters: [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000,"default":1}}]
@@ -436,6 +452,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   "/admin/reviews/{id}":
     patch:
+      summary: Изменить состояние отзыва
       operationId: moderateReview
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
@@ -480,6 +497,7 @@ paths:
                 $ref: "#/components/schemas/Error"
   "/photos/{key}":
     get:
+      summary: Получить фотографию блюда
       operationId: "getPhoto"
       parameters: [{"name":"key","in":"path","required":true,"schema":{"type":"string"}}]
       responses:
@@ -496,6 +514,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/auth/register":
     post:
+      summary: Зарегистрировать посетителя
       operationId: "register"
       requestBody:
         required: true
@@ -512,6 +531,7 @@ paths:
                   type: "string"
               required: ["login","name","password"]
       responses:
+        "429": {description: "Слишком много попыток с одного IP"}
         "201":
           description: "Успешный ответ"
         default:
@@ -522,6 +542,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/auth/login":
     post:
+      summary: Начать сеанс
       operationId: "login"
       requestBody:
         required: true
@@ -536,6 +557,7 @@ paths:
                   type: "string"
               required: ["login","password"]
       responses:
+        "429": {description: "Слишком много попыток с одного IP"}
         "200":
           description: "Успешный ответ"
           content:
@@ -550,6 +572,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/auth/logout":
     post:
+      summary: Завершить сеанс
       operationId: "logout"
       security: [{"session":[]}]
       responses:
@@ -563,6 +586,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/me":
     get:
+      summary: Получить свой профиль
       operationId: "getProfile"
       security: [{"session":[]}]
       responses:
@@ -579,6 +603,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
     patch:
+      summary: Обновить имя или пароль
       operationId: "updateProfile"
       security: [{"session":[]}]
       requestBody:
@@ -606,6 +631,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/categories":
     post:
+      summary: Создать категорию
       operationId: "createcategories"
       security: [{"session":[]}]
       requestBody:
@@ -633,6 +659,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/categories/{id}":
     put:
+      summary: Переименовать категорию
       operationId: "updatecategories"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -661,6 +688,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/dishes":
     post:
+      summary: Создать блюдо
       operationId: "createdishes"
       security: [{"session":[]}]
       requestBody:
@@ -689,6 +717,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/dishes/{id}":
     put:
+      summary: Изменить блюдо
       operationId: "updatedishes"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -718,6 +747,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/dishes/{id}/photo":
     put:
+      summary: Установить фотографию блюда
       operationId: "uploadPhoto"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -736,6 +766,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
     delete:
+      summary: Удалить фотографию блюда
       operationId: "removePhoto"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -750,6 +781,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/visitors":
     get:
+      summary: Получить список посетителей
       operationId: "listVisitors"
       parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -776,6 +808,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/visitors/{id}":
     patch:
+      summary: Изменить блокировку посетителя
       operationId: "setVisitorBlocked"
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
@@ -802,6 +835,7 @@ paths:
                 "$ref": "#/components/schemas/Error"
   "/admin/audit":
     get:
+      summary: Посмотреть журнал действий
       operationId: "listAudit"
       parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"entity","in":"query","required":false,"schema":{"type":"string"}},{"name":"since","in":"query","required":false,"schema":{"type":"string","format":"date"}}]
       security: [{"session":[]}]
@@ -1004,6 +1038,9 @@ components:
         rating_count:
           type: "integer"
           minimum: 0
+        my_review_state:
+          enum: ["published","hidden","removed"]
+          description: "В карточке блюда для вошедшего автора. Поле отсутствует, когда у него нет действующего отзыва или ограничения модерации."
         review_excerpt:
           type: ["string","null"]
           description: "Фрагмент последнего опубликованного комментария к блюду"

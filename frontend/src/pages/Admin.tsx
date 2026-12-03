@@ -43,6 +43,7 @@ function EditMenu() {
   const [category, setCategory] = useState<Category>();
   const [dishes, setDishes] = useState<Page<Dish>>();
   const [dish, setDish] = useState<Dish>();
+  const [dishSaveCount, markDishSaved] = useState(0);
   const [page, setPage] = useState(1);
   const [revision, reload] = useState(0);
   const [error, setError] = useState("");
@@ -73,9 +74,11 @@ function EditMenu() {
 
   function saveCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     void save(async () => {
       await json("/admin/categories" + (category ? "/" + category.id : ""), category ? "PUT" : "POST", { name: data.get("name") });
+      form.reset();
       setCategory(undefined);
     });
   }
@@ -93,6 +96,7 @@ function EditMenu() {
         aliases: String(data.get("aliases")).split("\n").map(x => x.trim()).filter(Boolean),
       });
       setDish(await api<Dish>("/dishes/" + result.id));
+      markDishSaved(n => n + 1);
     });
   }
 
@@ -116,7 +120,7 @@ function EditMenu() {
           <ul className="admin-category-list">{categories.map(c => <li key={c.id}>
             <button type="button" disabled={busy} aria-pressed={category?.id === c.id} onClick={() => setCategory(c)}>{c.name}</button>
           </li>)}</ul>
-          <form key={category?.id ?? revision} className="stack narrow" onSubmit={saveCategory}>
+          <form key={category?.id ?? "new"} className="stack narrow" onSubmit={saveCategory}>
             <label>{category ? "Изменить категорию" : "Новая категория"}<input name="name" defaultValue={category?.name} maxLength={80} required /></label>
             <div className="actions">
               <button className="admin-primary" disabled={busy}>Сохранить категорию</button>
@@ -140,7 +144,7 @@ function EditMenu() {
           <h2 id="admin-dish-form">{dish ? dish.name : "Новое блюдо"}</h2>
           {dish && <button type="button" disabled={busy} onClick={() => setDish(undefined)}>Новое блюдо</button>}
         </div>
-        <form key={`${dish?.id ?? "new"}-${revision}`} className="stack" onSubmit={saveDish}>
+        <form key={`${dish?.id ?? "new"}-${dishSaveCount}`} className="stack" onSubmit={saveDish}>
           <div className="admin-field-row">
             <div className="field-label">Категория<Select label="Категория блюда" name="category" defaultValue={String(dish?.category_id ?? "")} required
               options={[{ value: "", label: "Выберите категорию", disabled: true }, ...categories.map(c => ({ value: String(c.id), label: c.name }))]} /></div>

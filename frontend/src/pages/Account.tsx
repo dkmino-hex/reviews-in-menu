@@ -5,6 +5,8 @@ import { json, message, type User } from "../api/client";
 export function Auth({ register, onLogin }: { register: boolean; onLogin: (user: User) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState(false);
+  const signingUp = register && !created;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -13,8 +15,9 @@ export function Auth({ register, onLogin }: { register: boolean; onLogin: (user:
     setBusy(true);
     setError("");
     try {
-      if (register) {
+      if (signingUp) {
         await json("/auth/register", "POST", { ...input, name: form.get("name") });
+        setCreated(true);
       }
       onLogin(await json<User>("/auth/login", "POST", input));
       location.hash = "#/";
@@ -23,12 +26,13 @@ export function Auth({ register, onLogin }: { register: boolean; onLogin: (user:
   }
 
   return <div className="account-page account-login">
-    <h1>{register ? "Регистрация" : "Вход"}</h1>
+    <h1>{signingUp ? "Регистрация" : "Вход"}</h1>
+    {created && <p role="status">Аккаунт создан.</p>}
     <form className="paper-panel stack" onSubmit={submit}>
-      {register && <label>Имя<input name="name" maxLength={80} autoComplete="name" required /></label>}
+      {signingUp && <label>Имя<input name="name" maxLength={80} autoComplete="name" required /></label>}
       <label>Логин<input name="login" maxLength={64} autoComplete="username" required /></label>
-      <label>Пароль<input name="password" type="password" autoComplete={register ? "new-password" : "current-password"} required /></label>
-      <button className="paper-button" disabled={busy}>{register ? "Зарегистрироваться" : "Войти"}</button>
+      <label>Пароль<input name="password" type="password" minLength={signingUp ? 8 : undefined} autoComplete={signingUp ? "new-password" : "current-password"} required /></label>
+      <button className="paper-button" disabled={busy}>{signingUp ? "Зарегистрироваться" : "Войти"}</button>
       {error && <p role="alert">{error}</p>}
     </form>
   </div>;

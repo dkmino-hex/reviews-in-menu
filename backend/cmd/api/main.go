@@ -43,6 +43,10 @@ func run() error {
 		}
 	}
 
+	if err := migrations.Run(ctx, db); err != nil {
+		return err
+	}
+
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8081"

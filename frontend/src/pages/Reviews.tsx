@@ -147,7 +147,7 @@ export function ReviewManagement({ admin = false }: { admin?: boolean }) {
     {error ? <p role="alert">{error}</p> : !result ? <p role="status">Загружаем отзывы…</p> : <>
       {result.items.length === 0 && <p>Отзывов пока нет.</p>}
       <ul className="review-list">
-        {result.items.map(review => <ReviewRow key={review.id} review={review} admin={admin} path={`${path}/${review.id}`}
+        {result.items.map(review => <ReviewRow key={`${review.id}-${review.version}`} review={review} admin={admin} path={`${path}/${review.id}`}
           saved={text => { setNotice(text); reload(); }} />)}
       </ul>
       <Pagination page={page} more={result.has_more} change={setPage} />
@@ -204,10 +204,10 @@ function ReviewRow({ review, admin, path, saved }: {
         saved={replace => saved(replace ? "Новый отзыв опубликован, прежний в архиве" : "Отзыв сохранён")} />}
     </>}
     {error && <p role="alert">{error}</p>}
-    {confirmation && <ConfirmDialog title="Удалить отзыв?" text={confirmation === "remove" ? "Отзыв будет удалён. Повторная публикация для этого блюда станет недоступна автору." : "Отзыв будет удалён из вашего профиля и карточки блюда."}
+    {confirmation && <ConfirmDialog title="Удалить отзыв?" text={confirmation === "remove" || hidden ? "Отзыв будет удалён. Повторная публикация для этого блюда станет недоступна автору." : "Отзыв будет удалён из вашего профиля и карточки блюда."}
       cancel={() => setConfirmation(undefined)} confirm={() => {
         const action = confirmation; setConfirmation(undefined);
-        void perform(() => action === "remove" ? json(path, "PATCH", { action, reason: removeReason, version: review.version }) : api(path, { method: "DELETE" }), "Отзыв удалён");
+        void perform(() => action === "remove" ? json(path, "PATCH", { action, reason: removeReason, version: review.version }) : api(`${path}?version=${review.version}`, { method: "DELETE" }), "Отзыв удалён");
       }} />}
   </li>;
 }

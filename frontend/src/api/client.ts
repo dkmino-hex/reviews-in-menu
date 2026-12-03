@@ -16,6 +16,7 @@ export type Dish = DishInput & {
   rating_count: number;
   review_excerpt: string | null;
   opinions: OpinionSummary;
+  my_review_state?: "published" | "hidden" | "removed";
 };
 export type User = { id: number; login: string; name: string; role: "visitor" | "admin" };
 export type Visitor = User & { blocked: boolean };
@@ -40,10 +41,14 @@ export class APIError extends Error {
 export async function api<T = void>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch("/api/v1" + path, options);
   if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/login" && !(path === "/me" && !options?.method)) {
+      window.dispatchEvent(new Event("reviews-session-check"));
+    }
     const body = await response.json().catch(() => null);
-    throw new APIError(response.status, body?.error ?? `Ошибка запроса (${response.status})`);
+    const fallback = response.status === 429 ? "Слишком много запросов. Попробуйте позже." : `Ошибка запроса (${response.status})`;
+    throw new APIError(response.status, body?.error ?? fallback);
   }
-  if (response.status === 204 || response.status === 201) return undefined as T;
+  if (response.status === 204 || (response.status === 201 && !response.headers.get("Content-Type")?.includes("application/json"))) return undefined as T;
   return response.json() as Promise<T>;
 }
 

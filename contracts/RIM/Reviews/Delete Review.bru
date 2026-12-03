@@ -5,7 +5,7 @@ meta {
 }
 
 delete {
-  url: {{baseURL}}/me/reviews/{{reviewId}}
+  url: {{baseURL}}/me/reviews/{{reviewId}}?version={{reviewVersion}}
   body: none
   auth: inherit
 }
@@ -20,5 +20,5 @@ settings {
 }
 
 docs {
-  Удаляет свой отзыв. Проверь reviewId перед отправкой.
+  Удаляет свой отзыв. Подставь id и version из My Reviews. Устаревшая версия вернёт 409.
 }

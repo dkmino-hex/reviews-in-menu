@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, message, type Category } from "../api/client";
 import { Select } from "../components/Select";
 import { DatePicker } from "../components/DatePicker";
+import { validReportPeriod } from "../components/calendar";
 import { ScrollArea } from "../components/ScrollArea";
 
 type Rating = { average_rating: number | null; rating_count: number };
@@ -35,6 +36,7 @@ export function RatingAnalytics() {
   const [report, setReport] = useState<RatingReport>();
   const [error, setError] = useState("");
   const [categoryError, setCategoryError] = useState("");
+  const [periodError, setPeriodError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,6 +58,11 @@ export function RatingAnalytics() {
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!validReportPeriod(draft.from, draft.to)) {
+      setPeriodError("Выберите период не длиннее 365 календарных дней.");
+      return;
+    }
+    setPeriodError("");
     setFilters({ ...draft });
   }
 
@@ -76,9 +83,9 @@ export function RatingAnalytics() {
         options={[{ value: "day", label: "По дням" }, { value: "week", label: "По неделям" }, { value: "month", label: "По месяцам" }]} /></div>
       <button>Показать</button>
     </form>
-    <p className="analytics-note">Период включительно, время московское.</p>
+    <p className="analytics-note">До 365 календарных дней включительно, время московское.</p>
     {categoryError && <p role="alert">{categoryError}</p>}
-    {error ? <p role="alert">{error}</p> : !report ? <p role="status">Загружаем аналитику…</p> : <>
+    {periodError || error ? <p role="alert">{periodError || error}</p> : !report ? <p role="status">Загружаем аналитику…</p> : <>
       <dl className="analytics-summary">
         <div><dt>Средняя оценка</dt><dd>{ratingText(report.average_rating)}</dd></div>
         <div><dt>Количество оценок</dt><dd>{report.rating_count}</dd></div>

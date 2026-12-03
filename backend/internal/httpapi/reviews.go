@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -173,7 +174,7 @@ func (s server) managedReviews(w http.ResponseWriter, r *http.Request, author in
 	rows, err := s.db.Query(r.Context(), `SELECT r.id,r.dish_id,d.name,r.rating,r.body,r.publication_state,
 		r.version,r.moderation_reason,r.created_at,r.archived_at
 		FROM review r JOIN dish d ON d.id=r.dish_id
-		WHERE ($1=0 OR r.author_id=$1) AND (r.publication_state IN ('published','hidden')
+		WHERE ($1::bigint=0 OR r.author_id=$1) AND (r.publication_state IN ('published','hidden')
 		  OR ($1<>0 AND r.publication_state='archived' AND r.archived_at>now()-interval '30 days'))
 		ORDER BY r.created_at DESC,r.id DESC LIMIT 21 OFFSET $2`, author, (page-1)*20)
 	if err != nil {
@@ -235,8 +236,9 @@ func (s server) changeOwnReview(w http.ResponseWriter, r *http.Request, replace 
 		var dishID int64
 		var version int
 		var state string
-		err := tx.QueryRow(ctx, `SELECT dish_id,version,publication_state FROM review
-			WHERE id=$1 AND author_id=$2 FOR UPDATE`, id, author.ID).Scan(&dishID, &version, &state)
+		var current reviewInput
+		err := tx.QueryRow(ctx, `SELECT dish_id,version,publication_state,rating,body FROM review
+			WHERE id=$1 AND author_id=$2 FOR UPDATE`, id, author.ID).Scan(&dishID, &version, &state, &current.Rating, &current.Body)
 		if err != nil {
 			return err
 		}
@@ -244,6 +246,9 @@ func (s server) changeOwnReview(w http.ResponseWriter, r *http.Request, replace 
 			return errReviewConflict
 		}
 		if !replace {
+			if current == in.reviewInput {
+				return nil
+			}
 			// Votes describe the previous text and rating; edited reviews start fresh.
 			if _, err := tx.Exec(ctx, "DELETE FROM review_vote WHERE review_id=$1", id); err != nil {
 				return err
@@ -277,15 +282,31 @@ func (s server) deleteOwnReview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tag, err := s.db.Exec(r.Context(), `UPDATE review SET
+	var version int64
+	if r.URL.Query().Has("version") {
+		var err error
+		version, err = strconv.ParseInt(r.URL.Query().Get("version"), 10, 32)
+		if err != nil || version < 1 {
+			fail(w, 400, "Укажите версию отзыва")
+			return
+		}
+	}
+	var deleted bool
+	err := s.db.QueryRow(r.Context(), `WITH current AS (
+		SELECT id,version FROM review WHERE id=$1 AND author_id=$2
+		  AND publication_state IN ('published','hidden') FOR UPDATE
+	), updated AS (UPDATE review SET
 		publication_state=CASE WHEN publication_state='hidden' THEN 'removed' ELSE 'deleted' END,
-		version=version+1 WHERE id=$1 AND author_id=$2 AND publication_state IN ('published','hidden')`, id, author.ID)
+		version=review.version+1 FROM current
+		WHERE review.id=current.id AND ($3::integer=0 OR current.version=$3)
+		RETURNING review.id)
+		SELECT EXISTS(SELECT 1 FROM updated) FROM current`, id, author.ID, version).Scan(&deleted)
 	if err != nil {
-		internal(w, err)
+		reviewChangeError(w, err)
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		fail(w, 404, "Действующий отзыв не найден")
+	if !deleted {
+		reviewChangeError(w, errReviewConflict)
 		return
 	}
 	w.WriteHeader(204)

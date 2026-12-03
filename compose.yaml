@@ -12,7 +12,7 @@ services:
     build: ./backend
     environment:
       HTTP_ADDR: "0.0.0.0:8081"
-      COOKIE_SECURE: "false"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
       PGHOST: postgres
       PGUSER: reviews
       PGDATABASE: reviews
@@ -26,7 +26,9 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:17-bookworm
+    build:
+      context: ./infra
+      dockerfile: postgres.Dockerfile
     environment:
       POSTGRES_DB: reviews
       POSTGRES_USER: reviews
