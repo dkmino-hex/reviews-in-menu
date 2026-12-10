@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, json, message, type Category, type Dish, type Page, type User } from "../api/client";
-import { DishReviews, ReviewForm } from "./Reviews";
+import { DishReviews } from "./Reviews";
+import { ReviewForm } from "./ReviewForm";
+import { reviewDraftKey } from "./reviewDrafts";
 import { Opinions } from "./Opinions";
 import { Select } from "../components/Select";
 
@@ -114,6 +116,13 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
   </div>;
 }
 
+const ownReviewMessages = {
+  removed: "Повторная публикация отзыва на это блюдо закрыта модератором.",
+  pending: "Ваш отзыв ожидает проверки.",
+  hidden: "Ваш отзыв скрыт. Причину можно посмотреть в профиле.",
+  published: "Ваш отзыв опубликован. Изменить его можно в профиле.",
+};
+
 export function DishPage({ id, user }: { id: string; user: User | null | undefined }) {
   const [dish, setDish] = useState<Dish>();
   const [error, setError] = useState("");
@@ -128,7 +137,9 @@ export function DishPage({ id, user }: { id: string; user: User | null | undefin
 
   return <>
     <a href="#/">К меню</a>
-    {error ? <p role="alert">{error}</p> : !dish ? <p role="status">Загружаем блюдо…</p> : <>
+    {error && <p role="alert">{error}</p>}
+    {!error && !dish && <p role="status">Загружаем блюдо…</p>}
+    {!error && dish && <>
       <h1>{dish.name}</h1>
       {dish.photo && <img className="dish-photo" src={dish.photo} alt={dish.name} />}
       <p>{dish.description}</p>
@@ -136,13 +147,14 @@ export function DishPage({ id, user }: { id: string; user: User | null | undefin
       <p>{dish.price} ₽ {dish.portion && ` · ${dish.portion} ${dish.unit === "g" ? "г" : "мл"}`}</p>
       <DishFeedback dish={dish} />
       {user?.role === "visitor" && <section>
-        {dish.my_review_state === "removed" ? <p>Повторная публикация отзыва на это блюдо закрыта модератором.</p>
-          : dish.my_review_state === "hidden" ? <p>Ваш отзыв скрыт. Причину можно посмотреть в профиле.</p>
-          : dish.my_review_state === "published" ? <p>Ваш отзыв опубликован. Изменить его можно в профиле.</p>
-          : <ReviewForm submit={input => json(`/dishes/${dish.id}/reviews`, "POST", input)} saved={() => {
-            setDish({ ...dish, my_review_state: "published" });
-            setRevision(n => n + 1);
-          }} />}
+        {dish.my_review_state
+          ? <p>{ownReviewMessages[dish.my_review_state]}</p>
+          : <ReviewForm draftKey={reviewDraftKey(user.id, "new", dish.id)}
+            submit={input => json("/dishes/" + dish.id + "/reviews", "POST", input)}
+            saved={() => {
+              setDish({ ...dish, my_review_state: "pending" });
+              setRevision(n => n + 1);
+            }} />}
         <p><a href="#/profile">Мои отзывы</a></p>
       </section>}
       {user === null && <p><a href="#/login">Войдите, чтобы оставить отзыв</a></p>}

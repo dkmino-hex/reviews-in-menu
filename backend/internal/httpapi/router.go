@@ -84,4 +84,12 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
+func optionalID(value string) (int64, bool) {
+	if value == "" {
+		return 0, true
+	}
+	id, err := strconv.ParseInt(value, 10, 64)
+	return id, err == nil && id > 0
+}
+
 func clean(value string) string { return strings.TrimSpace(value) }

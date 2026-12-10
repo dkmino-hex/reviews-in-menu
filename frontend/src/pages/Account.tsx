@@ -119,7 +119,7 @@ export function Profile({ user, onUpdate }: { user: User; onUpdate: (user: User 
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
       </form>
-      {user.role === "visitor" && <div className="paper-panel"><ReviewManagement /></div>}
+      {user.role === "visitor" && <div className="paper-panel"><ReviewManagement userID={user.id} /></div>}
     </div>
   </div>;
 }

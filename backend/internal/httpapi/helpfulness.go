@@ -21,6 +21,10 @@ func (s server) voteReview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if u.Role != "visitor" {
+		fail(w, 403, "Голосовать могут только посетители")
+		return
+	}
 	id, ok := pathID(w, r)
 	if !ok {
 		return
@@ -38,6 +42,9 @@ func (s server) voteReview(w http.ResponseWriter, r *http.Request) {
 	var result reviewFeedback
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockReviewDish(ctx, tx, id, 0); err != nil {
+			return err
+		}
 		var author int64
 		if err := tx.QueryRow(ctx, `SELECT author_id FROM review
 			WHERE id=$1 AND publication_state='published' AND body<>'' FOR UPDATE`, id).Scan(&author); err != nil {
@@ -46,12 +53,14 @@ func (s server) voteReview(w http.ResponseWriter, r *http.Request) {
 		if author == u.ID {
 			return errOwnReviewVote
 		}
+		var err error
 		if *in.Vote == 0 {
-			if _, err := tx.Exec(ctx, "DELETE FROM review_vote WHERE review_id=$1 AND user_id=$2", id, u.ID); err != nil {
-				return err
-			}
-		} else if _, err := tx.Exec(ctx, `INSERT INTO review_vote(review_id,user_id,vote) VALUES ($1,$2,$3)
-			ON CONFLICT (review_id,user_id) DO UPDATE SET vote=excluded.vote`, id, u.ID, *in.Vote); err != nil {
+			_, err = tx.Exec(ctx, "DELETE FROM review_vote WHERE review_id=$1 AND user_id=$2", id, u.ID)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO review_vote(review_id,user_id,vote) VALUES ($1,$2,$3)
+				ON CONFLICT (review_id,user_id) DO UPDATE SET vote=excluded.vote`, id, u.ID, *in.Vote)
+		}
+		if err != nil {
 			return err
 		}
 		result.MyVote, result.CanVote = *in.Vote, true
@@ -61,7 +70,7 @@ func (s server) voteReview(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errOwnReviewVote):
 		fail(w, 403, "Нельзя оценивать полезность своего комментария")
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, errDishOffMenu):
 		fail(w, 404, "Опубликованный комментарий не найден")
 	case err != nil:
 		internal(w, err)

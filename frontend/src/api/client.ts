@@ -16,26 +16,29 @@ export type Dish = DishInput & {
   rating_count: number;
   review_excerpt: string | null;
   opinions: OpinionSummary;
-  my_review_state?: "published" | "hidden" | "removed";
+  my_review_state?: "pending" | "published" | "hidden" | "removed";
 };
 export type User = { id: number; login: string; name: string; role: "visitor" | "admin" };
 export type Visitor = User & { blocked: boolean };
 export type AuditEvent = { id: number; actor_id: number; action: string; entity_type: string; entity_id: number; created_at: string; details: { reason?: string } };
-export type Page<T> = { items: T[]; has_more: boolean };
+export type Page<T> = { items: T[]; has_more: boolean; pending_count?: number };
 export type Review = { id: number; rating: number; body: string; created_at: string; tone?: Tone | null };
 export type ReviewFeedback = { helpful: number; unhelpful: number; my_vote: -1 | 0 | 1; can_vote: boolean };
 export type PublicReview = Review & ReviewFeedback;
 export type ManagedReview = Review & {
   dish_id: number;
   dish_name: string;
-  publication_state: "published" | "hidden" | "archived";
+  dish_visible: boolean;
+  publication_state: "pending" | "published" | "hidden" | "archived" | "removed";
+  resubmitted: boolean;
+  submitted_at: string;
   version: number;
   moderation_reason: string | null;
   archived_at: string | null;
 };
 
 export class APIError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string, readonly data?: unknown) { super(message); }
 }
 
 export async function api<T = void>(path: string, options?: RequestInit): Promise<T> {
@@ -47,7 +50,7 @@ export async function api<T = void>(path: string, options?: RequestInit): Promis
     }
     const body = await response.json().catch(() => null);
     const fallback = response.status === 429 ? "Слишком много запросов. Попробуйте позже." : `Ошибка запроса (${response.status})`;
-    throw new APIError(response.status, body?.error ?? fallback);
+    throw new APIError(response.status, body?.error ?? fallback, body?.code, body);
   }
   if (response.status === 204 || (response.status === 201 && !response.headers.get("Content-Type")?.includes("application/json"))) return undefined as T;
   return response.json() as Promise<T>;

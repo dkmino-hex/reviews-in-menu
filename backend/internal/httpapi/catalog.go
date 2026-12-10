@@ -178,7 +178,7 @@ func (s server) dish(w http.ResponseWriter, r *http.Request) {
         SELECT r.publication_state FROM review r
         JOIN app_session s ON s.user_id=r.author_id
         JOIN app_user u ON u.id=s.user_id
-        WHERE r.dish_id=d.id AND r.publication_state IN ('published','hidden','removed')
+        WHERE r.dish_id=d.id AND r.publication_state IN ('pending','published','hidden','removed')
           AND s.token_hash=$2 AND s.expires_at>now() AND NOT u.blocked
     )`+dishSource+" WHERE d.id=$1", id, sessionHash(r))
 	if err != nil {

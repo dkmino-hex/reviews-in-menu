@@ -1,0 +1,31 @@
+meta {
+  name: Approve Review
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseURL}}/admin/reviews/{{reviewId}}
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "action": "approve",
+    "version": {{reviewVersion}}
+  }
+}
+
+assert {
+  res.status: eq 204
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

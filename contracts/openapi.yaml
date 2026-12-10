@@ -196,7 +196,7 @@ paths:
     put:
       summary: Изменить свой голос за комментарий
       operationId: voteReviewHelpfulness
-      description: "Один изменяемый голос авторизованного пользователя (посетителя или администратора) на опубликованный непустой комментарий. Свой отзыв оценивать нельзя. При редактировании текста или оценки голоса сбрасываются."
+      description: "Один изменяемый голос авторизованного посетителя на опубликованный непустой комментарий. Свой отзыв оценивать нельзя. При редактировании текста или оценки голоса сбрасываются."
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
       requestBody:
@@ -218,7 +218,7 @@ paths:
                 $ref: "#/components/schemas/ReviewFeedback"
         "400": {description: "Некорректный голос"}
         "401": {description: "Требуется сеанс"}
-        "403": {description: "Нельзя голосовать за свой комментарий"}
+        "403": {description: "Голосование доступно только посетителям. Голос за свой комментарий запрещён."}
         "404": {description: "Опубликованный комментарий не найден"}
   "/me/reviews":
     get:
@@ -260,6 +260,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
   "/me/reviews/{id}":
+    get:
+      summary: Получить актуальную версию своего отзыва
+      operationId: getMyReview
+      security: [{session: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        "200":
+          description: "Версия отзыва для восстановления черновика"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ManagedReview"}
+        "401": {description: "Требуется действующий сеанс"}
+        "403": {description: "Доступно посетителю"}
+        "404": {description: "Отзыв недоступен"}
     patch:
       summary: Редактировать свой отзыв
       operationId: editMyReview
@@ -306,6 +321,7 @@ paths:
                 $ref: "#/components/schemas/Error"
     delete:
       summary: Удалить свой отзыв
+      description: Удаление отклонённого отзыва сохраняет запрет на новую публикацию по этому блюду, даже после отправки отзыва на повторную проверку.
       operationId: deleteMyReview
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","schema":{"type":"integer","minimum":1,"maximum":2147483647},"description":"Версия отзыва на момент подтверждения удаления"}]
@@ -340,6 +356,7 @@ paths:
   "/me/reviews/{id}/replace":
     post:
       summary: Заменить отзыв новым
+      description: Замена доступна для блюд в меню.
       operationId: replaceMyReview
       security: [{"session":[]}]
       parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
@@ -416,7 +433,7 @@ paths:
       summary: Получить отзывы для модерации
       operationId: listModerationReviews
       security: [{"session":[]}]
-      parameters: [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000,"default":1}}]
+      parameters: [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000,"default":1}},{"name":"status","in":"query","schema":{"enum":["pending","published","hidden","archived","removed"]}},{"name":"dish","in":"query","schema":{"type":"integer","minimum":1}}]
       responses:
         "200":
           description: "Страница отзывов"
@@ -424,12 +441,13 @@ paths:
             application/json:
               schema:
                 type: "object"
-                required: ["items","has_more"]
+                required: ["items","has_more","pending_count"]
                 properties:
                   items:
                     type: "array"
                     items:
                       $ref: "#/components/schemas/ManagedReview"
+                  pending_count: {type: integer, minimum: 0}
                   has_more:
                     type: "boolean"
         "400":
@@ -833,6 +851,24 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/admin/review-dishes":
+    get:
+      summary: Блюда для фильтра отзывов
+      operationId: listModerationDishes
+      security: [{session: []}]
+      responses:
+        "200":
+          description: "Список блюд"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: integer, minimum: 1}
+                    name: {type: string}
   "/admin/audit":
     get:
       summary: Посмотреть журнал действий
@@ -935,11 +971,14 @@ components:
       allOf:
         - $ref: "#/components/schemas/Review"
         - type: "object"
-          required: ["dish_id","dish_name","publication_state","version","moderation_reason","archived_at"]
+          required: ["dish_id","dish_name","dish_visible","publication_state","version","moderation_reason","archived_at","resubmitted","submitted_at"]
           properties:
             dish_id: {type: "integer", minimum: 1}
             dish_name: {type: "string"}
-            publication_state: {enum: ["published","hidden","archived"]}
+            dish_visible: {type: boolean}
+            publication_state: {enum: ["pending","published","hidden","archived","removed"]}
+            resubmitted: {type: boolean}
+            submitted_at: {type: string, format: date-time}
             version: {type: "integer", minimum: 1}
             moderation_reason: {type: ["string","null"]}
             archived_at: {type: ["string","null"], format: "date-time"}
@@ -956,12 +995,12 @@ components:
       additionalProperties: false
       required: ["action","version"]
       properties:
-        action: {enum: ["hide","restore","remove"]}
-        reason: {type: "string", maxLength: 300, description: "Обязательная причина для скрытия"}
+        action: {enum: ["approve","reject","hide","restore","remove"]}
+        reason: {type: "string", maxLength: 300, description: "Обязательная причина для отклонения или скрытия"}
         version: {type: "integer", minimum: 1}
       if:
         properties:
-          action: {const: "hide"}
+          action: {enum: ["reject","hide"]}
       then:
         required: ["reason"]
         properties:
@@ -969,6 +1008,7 @@ components:
     Error:
       type: "object"
       properties:
+        code: {type: string, description: "Код ошибки при его наличии"}
         error:
           type: "string"
       required: ["error"]
@@ -1039,7 +1079,7 @@ components:
           type: "integer"
           minimum: 0
         my_review_state:
-          enum: ["published","hidden","removed"]
+          enum: ["pending","published","hidden","removed"]
           description: "В карточке блюда для вошедшего автора. Поле отсутствует, когда у него нет действующего отзыва или ограничения модерации."
         review_excerpt:
           type: ["string","null"]

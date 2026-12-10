@@ -1,0 +1,31 @@
+meta {
+  name: Reject Review
+  type: http
+  seq: 6
+}
+
+patch {
+  url: {{baseURL}}/admin/reviews/{{reviewId}}
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "action": "reject","reason":"Нарушение правил",
+    "version": {{reviewVersion}}
+  }
+}
+
+assert {
+  res.status: eq 204
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

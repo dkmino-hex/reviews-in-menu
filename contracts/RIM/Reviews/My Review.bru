@@ -1,0 +1,15 @@
+meta {
+  name: My Review
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseURL}}/me/reviews/{{reviewId}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

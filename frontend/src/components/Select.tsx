@@ -38,30 +38,52 @@ export function Select({ label, options, value, defaultValue = "", onChange, nam
     trigger.current?.focus();
   }
 
+  function openAt(index: number) {
+    setActive(index);
+    setOpen(true);
+  }
+
   function keyboard(event: KeyboardEvent<HTMLButtonElement>) {
-    const enabled = options.map((o, i) => o.disabled ? -1 : i).filter(i => i >= 0);
+    const enabled = options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
     if (!enabled.length) return;
-    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-      event.preventDefault();
-      const current = enabled.indexOf(open ? active : options.findIndex(o => o.value === selected));
-      const next = event.key === "Home" ? 0 : event.key === "End" ? enabled.length - 1 :
-        Math.max(0, Math.min(enabled.length - 1, current + (event.key === "ArrowUp" ? -1 : 1)));
-      setActive(enabled[next]);
-      setOpen(true);
-    } else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      if (open) choose(active);
-      else { setActive(Math.max(0, options.findIndex(o => o.value === selected && !o.disabled))); setOpen(true); }
-    } else if (event.key === "Escape" || event.key === "Tab") {
-      if (event.key === "Escape") event.preventDefault();
-      setOpen(false);
-    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      const now = Date.now();
-      search.current = { text: (now - search.current.time < 600 ? search.current.text : "") + event.key.toLocaleLowerCase("ru"), time: now };
-      const found = enabled.find(i => options[i].label.toLocaleLowerCase("ru").startsWith(search.current.text));
-      if (found !== undefined) { setActive(found); setOpen(true); }
+
+    switch (event.key) {
+      case "Home":
+      case "End":
+        event.preventDefault();
+        openAt(event.key === "Home" ? enabled[0] : enabled[enabled.length - 1]);
+        return;
+      case "ArrowDown":
+      case "ArrowUp": {
+        event.preventDefault();
+        const current = enabled.indexOf(open ? active : options.findIndex(option => option.value === selected));
+        const step = event.key === "ArrowUp" ? -1 : 1;
+        const next = Math.max(0, Math.min(enabled.length - 1, current + step));
+        openAt(enabled[next]);
+        return;
+      }
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        if (open) choose(active);
+        else openAt(Math.max(0, options.findIndex(option => option.value === selected && !option.disabled)));
+        return;
+      case "Escape":
+        event.preventDefault();
+        setOpen(false);
+        return;
+      case "Tab":
+        setOpen(false);
+        return;
     }
+
+    if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    const now = Date.now();
+    const prefix = now - search.current.time < 600 ? search.current.text : "";
+    search.current = { text: prefix + event.key.toLocaleLowerCase("ru"), time: now };
+    const found = enabled.find(index => options[index].label.toLocaleLowerCase("ru").startsWith(search.current.text));
+    if (found !== undefined) openAt(found);
   }
 
   return <div className="select-field" ref={root}>

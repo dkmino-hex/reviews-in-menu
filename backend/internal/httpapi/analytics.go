@@ -3,17 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 )
-
-func optionalAnalyticsID(value string) (int64, bool) {
-	if value == "" {
-		return 0, true
-	}
-	id, err := strconv.ParseInt(value, 10, 64)
-	return id, err == nil && id > 0
-}
 
 func (s server) ratingAnalytics(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.require(w, r, true); !ok {
@@ -34,8 +25,8 @@ func (s server) ratingAnalytics(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Выберите группировку по дням, неделям или месяцам")
 		return
 	}
-	categoryID, categoryOK := optionalAnalyticsID(q.Get("category"))
-	dishID, dishOK := optionalAnalyticsID(q.Get("dish"))
+	categoryID, categoryOK := optionalID(q.Get("category"))
+	dishID, dishOK := optionalID(q.Get("dish"))
 	if !categoryOK || !dishOK {
 		fail(w, 400, "Неверная категория или блюдо")
 		return

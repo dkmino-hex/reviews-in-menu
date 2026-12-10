@@ -1,0 +1,15 @@
+meta {
+  name: Dishes For Filter
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseURL}}/admin/review-dishes
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}
