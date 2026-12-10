@@ -51,7 +51,6 @@ func fail(w http.ResponseWriter, status int, message string) {
 }
 
 func internal(w http.ResponseWriter, err error) {
-	// Avoid logging SQL error details that can contain submitted values.
 	log.Printf("request failed: %T", err)
 	fail(w, 500, "Не удалось выполнить запрос")
 }

@@ -2,14 +2,12 @@
 .env.*
 !.env.example
 
-# Local editor and OS files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 *.log
 
-# Dependencies, builds, and uploaded photos
 node_modules/
 /frontend/dist/
 *.tsbuildinfo
@@ -18,7 +16,6 @@ node_modules/
 /backend/photos/
 /photos/
 
-# Local tests and reports
 *_test.go
 /frontend/tests/
 /frontend/**/*.test.*
@@ -29,7 +26,6 @@ coverage.out
 playwright-report/
 test-results/
 
-# Temporary Compose audit stacks
 /.rb-flow-*.yaml
 /.rbqa-*.yaml
 /.rbqa-*.env
