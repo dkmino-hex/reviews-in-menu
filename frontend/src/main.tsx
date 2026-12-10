@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, APIError, message, type User } from "./api/client";
-import { Auth, Profile } from "./pages/Account";
+import { Auth, Profile, SessionDialog } from "./pages/Account";
 import { Admin } from "./pages/Admin";
 import { DishPage, Menu } from "./pages/Menu";
 import { Icon } from "./components/Icon";
@@ -14,6 +14,8 @@ import "./design-system.css";
 function App() {
   const [route, setRoute] = useState(location.hash.slice(1));
   const [user, setUser] = useState<User | null | undefined>();
+  const [expired, setExpired] = useState(false);
+  const lastUser = useRef<User | null>(null);
   const [error, setError] = useState("");
   const sessionRequest = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -25,18 +27,28 @@ function App() {
       sessionRequest.current?.abort();
       const controller = new AbortController();
       sessionRequest.current = controller;
-      setUser(undefined);
       api<User>("/me", { signal: controller.signal }).then(next => {
-        if (!controller.signal.aborted) setUser(next);
+        if (controller.signal.aborted) return;
+        lastUser.current = next;
+        setUser(next);
+        setError("");
+        setExpired(false);
       }).catch(e => {
         if (controller.signal.aborted) return;
-        if (!(e instanceof APIError && e.status === 401)) setError(message(e));
-        setUser(null);
+        if (e instanceof APIError && e.status === 401) {
+          if (lastUser.current) setExpired(true);
+          else setUser(null);
+          return;
+        }
+        setError(message(e));
+        if (!lastUser.current) setUser(null);
       });
     }
     checkSession();
-    channel.current = new BroadcastChannel("reviews-session");
-    channel.current.onmessage = checkSession;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel.current = new BroadcastChannel("reviews-session");
+      channel.current.onmessage = checkSession;
+    }
     window.addEventListener("reviews-session-check", checkSession);
     return () => {
       window.removeEventListener("hashchange", update);
@@ -48,7 +60,9 @@ function App() {
 
   function updateUser(next: User | null) {
     sessionRequest.current?.abort();
+    lastUser.current = next;
     setUser(next);
+    setExpired(false);
     setError("");
     channel.current?.postMessage("refresh");
   }
@@ -83,6 +97,7 @@ function App() {
             : user.role === "admin" ? <Admin /> : <p>Доступно администратору.</p>
         ) : id ? <DishPage key={`${id}-${user?.id ?? "guest"}`} id={id} user={user} /> : <Menu key={category} selectedCategory={category} />}
     </main>
+    {expired && user && <SessionDialog key={user.id} user={user} onLogin={updateUser} onLeave={() => { updateUser(null); location.hash = "#/login"; }} />}
   </>;
 }
 

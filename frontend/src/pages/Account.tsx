@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ReviewManagement } from "./Reviews";
 import { json, message, type User } from "../api/client";
 
@@ -38,6 +38,44 @@ export function Auth({ register, onLogin }: { register: boolean; onLogin: (user:
   </div>;
 }
 
+export function SessionDialog({ user, onLogin, onLeave }: { user: User; onLogin: (user: User) => void; onLeave: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const password = new FormData(event.currentTarget).get("password");
+    setBusy(true);
+    setError("");
+    try {
+      const next = await json<User>("/auth/login", "POST", { login: user.login, password });
+      onLogin(next);
+    } catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="paper-dialog" aria-labelledby="expired-session-title" onCancel={event => event.preventDefault()}>
+    <form className="dialog-content stack" onSubmit={submit}>
+      <h2 id="expired-session-title">Сеанс завершён</h2>
+      <p>Войдите снова как {user.name}, чтобы продолжить с открытой формы.</p>
+      <input type="hidden" name="username" value={user.login} autoComplete="username" />
+      <label>Пароль<input autoFocus type="password" name="password" autoComplete="current-password" required disabled={busy} /></label>
+      {error && <p role="alert">{error}</p>}
+      <div className="actions">
+        <button type="submit" disabled={busy}>Войти снова</button>
+        <button type="button" onClick={onLeave} disabled={busy}>Перейти ко входу</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 export function Profile({ user, onUpdate }: { user: User; onUpdate: (user: User | null) => void }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -54,13 +92,13 @@ export function Profile({ user, onUpdate }: { user: User; onUpdate: (user: User 
     setNotice("");
     try {
       await json("/me", "PATCH", { name, newPassword, currentPassword: data.get("currentPassword") });
+      onUpdate({ ...user, name });
       if (newPassword) {
-        onUpdate(null);
-        location.hash = "#/login";
-      } else {
-        onUpdate({ ...user, name });
-        setNotice("Профиль сохранён");
+        form.reset();
+        const field = form.elements.namedItem("name") as HTMLInputElement;
+        field.value = name;
       }
+      setNotice(newPassword ? "Пароль изменён. Другие сеансы завершены." : "Профиль сохранён");
     } catch (e) { setError(message(e)); }
     finally { setBusy(false); }
   }

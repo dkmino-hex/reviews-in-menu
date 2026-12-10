@@ -41,7 +41,8 @@ export class APIError extends Error {
 export async function api<T = void>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch("/api/v1" + path, options);
   if (!response.ok) {
-    if (response.status === 401 && path !== "/auth/login" && !(path === "/me" && !options?.method)) {
+    const checksSession = path === "/me" && !options?.method;
+    if (response.status === 401 && path !== "/auth/login" && !checksSession) {
       window.dispatchEvent(new Event("reviews-session-check"));
     }
     const body = await response.json().catch(() => null);

@@ -116,14 +116,15 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	if !accounts.Verify(in.Password, hash) || blocked {
+	if !accounts.Verify(in.Password, hash) {
 		fail(w, 401, "Неверный логин или пароль")
 		return
 	}
-	secret := make([]byte, 32)
-	rand.Read(secret)
-	token := base64.RawURLEncoding.EncodeToString(secret)
-	digest := sha256.Sum256([]byte(token))
+	if blocked {
+		fail(w, 403, "Аккаунт заблокирован")
+		return
+	}
+	token, digest := newSessionToken()
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var id int64
 		if err := tx.QueryRow(ctx, "SELECT id FROM app_user WHERE id=$1 AND password_hash=$2 AND NOT blocked FOR UPDATE", u.ID, hash).Scan(&id); err != nil {
@@ -145,6 +146,13 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cookie(w, token, int(sessionLife.Seconds()))
 	reply(w, 200, u)
+}
+
+func newSessionToken() (string, [32]byte) {
+	secret := make([]byte, 32)
+	rand.Read(secret)
+	token := base64.RawURLEncoding.EncodeToString(secret)
+	return token, sha256.Sum256([]byte(token))
 }
 
 func (s server) logout(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +193,7 @@ func (s server) profile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var token string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var hash []byte
 		if err := tx.QueryRow(ctx, "SELECT password_hash FROM app_user WHERE id=$1 AND NOT blocked FOR UPDATE", u.ID).Scan(&hash); err != nil {
@@ -205,6 +214,11 @@ func (s server) profile(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE user_id=$1", u.ID); err != nil {
 				return err
 			}
+			var digest [32]byte
+			token, digest = newSessionToken()
+			if _, err := tx.Exec(ctx, "INSERT INTO app_session VALUES($1,$2,$3)", digest[:], u.ID, time.Now().Add(sessionLife)); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, "UPDATE app_user SET display_name=$2,password_hash=$3 WHERE id=$1", u.ID, in.Name, hash)
 		return err
@@ -221,8 +235,8 @@ func (s server) profile(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	if in.NewPassword != "" {
-		s.cookie(w, "", -1)
+	if token != "" {
+		s.cookie(w, token, int(sessionLife.Seconds()))
 	}
 	w.WriteHeader(204)
 }
