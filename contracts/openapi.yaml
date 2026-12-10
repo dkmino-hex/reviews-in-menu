@@ -417,7 +417,7 @@ paths:
         - {name: "to", in: "query", required: true, schema: {type: "string", format: "date"}}
         - {name: "category", in: "query", schema: {type: "integer", minimum: 1}}
         - {name: "dish", in: "query", schema: {type: "integer", minimum: 1}}
-        - {name: "group", in: "query", schema: {enum: ["day","week","month"], default: "day"}}
+        - {name: "group", in: "query", schema: {enum: ["auto","day","week","month"], default: "auto"}}
       responses:
         "200":
           description: "Оценки за выбранный период"
@@ -1018,28 +1018,35 @@ components:
       allOf:
         - $ref: "#/components/schemas/RatingAggregate"
         - type: "object"
-          required: ["dish_options","dishes","timeline"]
+          required: ["dish_options","dishes","timeline","group","tones","text_review_count","analyzed_review_count","demo_review_count"]
           properties:
+            group: {enum: ["day","week","month"]}
+            tones: {type: object, additionalProperties: {type: integer, minimum: 1}}
+            text_review_count: {type: integer, minimum: 0, description: "Опубликованные отзывы с текстом в выборке"}
+            analyzed_review_count: {type: integer, minimum: 0, description: "Отзывы с актуальной разметкой, включая демонстрационную"}
+            demo_review_count: {type: integer, minimum: 0, description: "Отзывы, у которых есть только демонстрационная разметка"}
             dish_options:
               type: "array"
               description: "Справочник блюд для фильтра"
               items:
                 type: "object"
-                required: ["id","name","category_id"]
+                required: ["id","name","category_id","visible"]
                 properties:
                   id: {type: "integer", minimum: 1}
                   name: {type: "string"}
                   category_id: {type: "integer", minimum: 1}
+                  visible: {type: boolean}
             dishes:
               type: "array"
               items:
                 allOf:
                   - $ref: "#/components/schemas/RatingAggregate"
                   - type: "object"
-                    required: ["id","name"]
+                    required: ["id","name","visible"]
                     properties:
                       id: {type: "integer", minimum: 1}
                       name: {type: "string"}
+                      visible: {type: boolean}
             timeline:
               type: "array"
               items:
@@ -1059,7 +1066,7 @@ components:
         created_at: {type: "string", format: "date-time"}
         tone:
           enum: ["positive","negative","neutral","mixed",null]
-          description: "Учебная тональность опубликованного комментария, если он размечен"
+          description: "Тональность опубликованного комментария, если он размечен"
     ReviewFeedback:
       type: object
       required: [helpful, unhelpful, my_vote, can_vote]
@@ -1196,7 +1203,7 @@ components:
           description: "Фрагмент последнего опубликованного комментария к блюду"
         opinions:
           type: "object"
-          description: "Учебная сводка по опубликованным комментариям за 30 календарных дней"
+          description: "Сводка и распределение тональности опубликованных отзывов за 30 календарных дней. В демонстрационном меню используются подготовленные результаты анализа."
           required: ["sample","tones","highlights"]
           properties:
             sample: {type: "integer", minimum: 0}

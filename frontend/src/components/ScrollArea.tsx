@@ -4,14 +4,22 @@ export function ScrollArea({ label, children }: { label: string; children: React
   const viewport = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ left: 0, max: 0 });
   useEffect(() => {
-    const element = viewport.current!;
-    const update = () => setScroll({ left: element.scrollLeft, max: Math.max(0, element.scrollWidth - element.clientWidth) });
+    const element = viewport.current;
+    if (!element) return;
+    const update = () => {
+      const left = element.scrollLeft;
+      const max = Math.max(0, element.scrollWidth - element.clientWidth);
+      setScroll(current => current.left === left && current.max === max ? current : { left, max });
+    };
     const observer = new ResizeObserver(update);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     element.addEventListener("scroll", update, { passive: true });
     update();
-    return () => { observer.disconnect(); element.removeEventListener("scroll", update); };
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", update);
+    };
   }, [children]);
   return <div className="scroll-area">
     <div className="scroll-viewport" ref={viewport} role="region" aria-label={label} tabIndex={0}>{children}</div>

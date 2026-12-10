@@ -1,20 +1,27 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, message, type Category } from "../api/client";
+import { api, message, type Category, type Tone } from "../api/client";
 import { Select } from "../components/Select";
 import { DatePicker } from "../components/DatePicker";
-import { validReportPeriod } from "../components/calendar";
+import { moveDate, validReportPeriod } from "../components/calendar";
 import { ScrollArea } from "../components/ScrollArea";
+import { toneLabels, toneOrder } from "./Opinions";
 
 type Rating = { average_rating: number | null; rating_count: number };
 type Point = Rating & { period: string };
+type PeriodGroup = "day" | "week" | "month";
 type DishOption = { id: number; name: string; category_id: number };
 type RatingReport = Rating & {
-  dishes: (Rating & { id: number; name: string })[];
+  dishes: (Rating & { id: number; name: string; visible: boolean })[];
   timeline: Point[];
+  group: PeriodGroup;
+  tones: Partial<Record<Tone, number>>;
+  text_review_count: number;
+  analyzed_review_count: number;
+  demo_review_count: number;
   dish_options: DishOption[];
 };
 
-const calendar = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone: "Europe/Moscow" });
+const moscowDate = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone: "Europe/Moscow" });
 const ratingFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 const monthDate = new Intl.DateTimeFormat("ru-RU", { month: "short", year: "2-digit", timeZone: "UTC" });
@@ -22,10 +29,8 @@ const fullDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeZon
 const ratingText = (value: number | null) => value === null ? "—" : ratingFormat.format(value);
 
 function initialFilters() {
-  const to = calendar.format(new Date());
-  const from = new Date(to);
-  from.setUTCDate(from.getUTCDate() - 29);
-  return { from: from.toISOString().slice(0, 10), to, category: "", dish: "", group: "day" };
+  const to = moscowDate.format(new Date());
+  return { from: moveDate(to, -29), to, category: "", dish: "", group: "auto" };
 }
 
 export function RatingAnalytics() {
@@ -51,7 +56,11 @@ export function RatingAnalytics() {
     setError("");
     const query = new URLSearchParams(filters);
     api<RatingReport>(`/admin/rating-analytics?${query}`, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) { setReport(data); setOptions(data.dish_options); } })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setReport(data);
+        setOptions(data.dish_options);
+      })
       .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     return () => controller.abort();
   }, [filters]);
@@ -66,7 +75,8 @@ export function RatingAnalytics() {
     setFilters({ ...draft });
   }
 
-  const dishOptions = options.filter(dish => !draft.category || dish.category_id === Number(draft.category));
+  const dishOptions = draft.category ? options.filter(dish => dish.category_id === Number(draft.category)) : options;
+  const reportError = periodError || error;
   return <section className="rating-analytics" aria-labelledby="rating-analytics">
     <h2 id="rating-analytics">Аналитика оценок</h2>
     <form className="analytics-filters" onSubmit={apply}>
@@ -80,45 +90,75 @@ export function RatingAnalytics() {
       <div className="field-label">Блюдо<Select label="Блюдо аналитики" value={draft.dish} onChange={dish => setDraft({ ...draft, dish })}
         options={[{ value: "", label: "Все блюда" }, ...dishOptions.map(d => ({ value: String(d.id), label: d.name }))]} /></div>
       <div className="field-label">Группировка<Select label="Группировка" value={draft.group} onChange={group => setDraft({ ...draft, group })}
-        options={[{ value: "day", label: "По дням" }, { value: "week", label: "По неделям" }, { value: "month", label: "По месяцам" }]} /></div>
+        options={[{ value: "auto", label: "Авто" }, { value: "day", label: "По дням" }, { value: "week", label: "По неделям" }, { value: "month", label: "По месяцам" }]} /></div>
       <button>Показать</button>
     </form>
     <p className="analytics-note">До 365 календарных дней включительно, время московское.</p>
     {categoryError && <p role="alert">{categoryError}</p>}
-    {periodError || error ? <p role="alert">{periodError || error}</p> : !report ? <p role="status">Загружаем аналитику…</p> : <>
-      <dl className="analytics-summary">
-        <div><dt>Средняя оценка</dt><dd>{ratingText(report.average_rating)}</dd></div>
-        <div><dt>Количество оценок</dt><dd>{report.rating_count}</dd></div>
-      </dl>
-      {report.rating_count === 0 && <p role="status">За выбранный период нет оценок.</p>}
-      {report.dishes.length > 0 && <ScrollArea label="Оценки по блюдам"><table>
-        <caption>Оценки по блюдам</caption>
-        <thead><tr><th scope="col">Блюдо</th><th scope="col">Средняя</th><th scope="col">Количество</th></tr></thead>
-        <tbody>{report.dishes.map(dish => <tr key={dish.id}>
-          <th scope="row"><a href={`#/dishes/${dish.id}`}>{dish.name}</a></th>
-          <td>{ratingText(dish.average_rating)}</td><td>{dish.rating_count}</td>
-        </tr>)}</tbody>
-      </table></ScrollArea>}
-      {report.rating_count > 0 && <div className="analytics-charts">
-        <RatingChart title="Средняя оценка" points={report.timeline} group={filters.group} average />
-        <RatingChart title="Количество оценок" points={report.timeline} group={filters.group} />
-        <details>
-          <summary>Данные графиков</summary>
-          <ScrollArea label="Данные графиков"><table>
-            <thead><tr><th scope="col">Начало периода</th><th scope="col">Средняя</th><th scope="col">Количество</th></tr></thead>
-            <tbody>{report.timeline.map(point => <tr key={point.period}>
-              <th scope="row">{fullDate.format(new Date(point.period))}</th>
-              <td>{ratingText(point.average_rating)}</td><td>{point.rating_count}</td>
-            </tr>)}</tbody>
-          </table></ScrollArea>
-        </details>
-      </div>}
-    </>}
+    {reportError && <p role="alert">{reportError}</p>}
+    {!reportError && !report && <p role="status">Загружаем аналитику…</p>}
+    {!reportError && report && <RatingResults report={report} />}
   </section>;
 }
 
+function SentimentCoverage({ report }: { report: RatingReport }) {
+  const hasAnalysis = report.analyzed_review_count > 0;
+  const emptyMessage = report.text_review_count > 0
+    ? "За выбранный период отзывы с текстом ещё не проанализированы."
+    : "За выбранный период нет отзывов с текстом.";
+
+  return <>
+    <h3 id="rating-tones">Тональность отзывов</h3>
+    {!hasAnalysis && <p className="analytics-note">{emptyMessage}</p>}
+    {hasAnalysis && <>
+      <p className="analytics-note">
+        Проанализировано {report.analyzed_review_count} из {report.text_review_count} отзывов с текстом.
+        {report.demo_review_count > 0 && <> Демонстрационная разметка — у {report.demo_review_count}.</>}
+      </p>
+      <dl className="analytics-summary" aria-labelledby="rating-tones">
+        {toneOrder.map(tone => <div key={tone}><dt>{toneLabels[tone]}</dt><dd>{report.tones[tone] ?? 0}</dd></div>)}
+      </dl>
+    </>}
+  </>;
+}
+
+function RatingResults({ report }: { report: RatingReport }) {
+  return <>
+    <dl className="analytics-summary">
+      <div><dt>Средняя оценка</dt><dd>{ratingText(report.average_rating)}</dd></div>
+      <div><dt>Количество оценок</dt><dd>{report.rating_count}</dd></div>
+    </dl>
+    <SentimentCoverage report={report} />
+    {report.rating_count === 0 && <p role="status">За выбранный период нет оценок.</p>}
+    {report.dishes.length > 0 && <ScrollArea label="Оценки по блюдам"><table>
+      <caption>Оценки по блюдам</caption>
+      <thead><tr><th scope="col">Блюдо</th><th scope="col">Средняя</th><th scope="col">Количество</th></tr></thead>
+      <tbody>{report.dishes.map(dish => <tr key={dish.id}>
+        <th scope="row">{dish.visible === false
+          ? <><a href={`#/admin?dish=${dish.id}`}>{dish.name}</a> <small>Снято с меню</small></>
+          : <a href={`#/dishes/${dish.id}`}>{dish.name}</a>}</th>
+        <td>{ratingText(dish.average_rating)}</td><td>{dish.rating_count}</td>
+      </tr>)}</tbody>
+    </table></ScrollArea>}
+    {report.rating_count > 0 && <div className="analytics-charts">
+      <RatingChart title="Средняя оценка" points={report.timeline} group={report.group} average />
+      <RatingChart title="Количество оценок" points={report.timeline} group={report.group} />
+      <details>
+        <summary>Данные графиков</summary>
+        <ScrollArea label="Данные графиков"><table>
+          <thead><tr><th scope="col">Начало периода</th><th scope="col">Средняя</th><th scope="col">Количество</th></tr></thead>
+          <tbody>{report.timeline.map(point => <tr key={point.period}>
+            <th scope="row">{fullDate.format(new Date(point.period))}</th>
+            <td>{ratingText(point.average_rating)}</td><td>{point.rating_count}</td>
+          </tr>)}</tbody>
+        </table></ScrollArea>
+      </details>
+    </div>}
+  </>;
+}
+
 function RatingChart({ title, points, group, average = false }: {
-  title: string; points: Point[]; group: string; average?: boolean;
+  title: string; points: Point[]; group: PeriodGroup; average?: boolean;
 }) {
   const max = average ? 5 : Math.max(1, ...points.map(point => point.rating_count));
   const labels = group === "month" ? monthDate : shortDate;

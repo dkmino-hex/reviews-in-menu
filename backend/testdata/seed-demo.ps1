@@ -1,3 +1,5 @@
+param([switch]$RefreshReviews)
+
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 $project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -11,7 +13,9 @@ try {
         docker compose cp $file "api:/photos/$key"
         if ($LASTEXITCODE -ne 0) { throw "Не удалось загрузить $file" }
     }
-    foreach ($fixture in 'menu.sql', 'analytics-demo.sql', 'opinion-demo.sql') {
+    $fixtures = @('menu.sql', 'analytics-demo.sql', 'opinion-demo.sql')
+    if ($RefreshReviews) { $fixtures += 'refresh-demo-reviews.sql' }
+    foreach ($fixture in $fixtures) {
         Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $PSScriptRoot $fixture) |
             docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U reviews -d reviews
         if ($LASTEXITCODE -ne 0) { throw "Не удалось применить $fixture" }

@@ -14,8 +14,8 @@ WITH dishes AS (
     )
     ORDER BY d.name,d.id
 )
-INSERT INTO review(dish_id,author_id,rating,body,created_at)
-SELECT d.id,u.id,v.rating,v.body,now()-v.age
+INSERT INTO review(dish_id,author_id,rating,body,created_at,publication_state)
+SELECT d.id,u.id,v.rating,v.body,now()-v.age,'published'
 FROM dishes d CROSS JOIN (VALUES
     (13,3,'Порция обычного размера.',interval '4 days'),
     (14,4,'Понравился вкус, но подача могла быть аккуратнее.',interval '6 days')
@@ -25,8 +25,9 @@ JOIN app_user u ON u.login='vkr_demo_review_'||v.n AND u.display_name='Учеб�
 WHERE NOT EXISTS (SELECT 1 FROM review r WHERE r.dish_id=d.id AND r.author_id=u.id)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO review_opinion(review_id,source_body,label,tone)
-SELECT r.id,r.body,v.label,v.tone
+-- Fixed analyzer output for the demo comments above and in analytics-demo.sql.
+INSERT INTO review_opinion(review_id,source_body,label,tone,demo)
+SELECT r.id,r.body,v.label,v.tone,true
 FROM (VALUES
     ('Соус получился насыщенным, паста упругая.','Насыщенный соус','positive'),
     ('Томатного соуса хотелось бы побольше.','Мало соуса','negative'),

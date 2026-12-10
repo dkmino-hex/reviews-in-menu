@@ -57,8 +57,12 @@ const dishColumns = `d.id,d.category_id,d.name,d.description,d.ingredients,d.pri
             GROUP BY tone
         ) counts),
         'highlights', (SELECT coalesce(json_agg(p ORDER BY p.count DESC,p.label,p.tone),'[]'::json) FROM (
-            SELECT label,tone,count(*) AS count FROM published_review_opinion WHERE dish_id=d.id AND ` + opinionPeriod + `
-            GROUP BY label,tone ORDER BY count DESC,label,tone LIMIT 3
+            SELECT label,tone,count(DISTINCT author_id) AS count FROM published_review_opinion
+            WHERE dish_id=d.id AND ` + opinionPeriod + `
+              AND (NOT demo OR NOT EXISTS (SELECT 1 FROM published_review_opinion
+                  WHERE dish_id=d.id AND NOT demo AND ` + opinionPeriod + `))
+            GROUP BY label,tone HAVING bool_and(demo) OR count(DISTINCT author_id)>=2
+            ORDER BY count DESC,label,tone LIMIT 3
         ) p)
     ), d.version, d.visible`
 
