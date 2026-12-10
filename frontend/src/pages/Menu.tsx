@@ -4,11 +4,13 @@ import { DishReviews } from "./Reviews";
 import { ReviewForm } from "./ReviewForm";
 import { reviewDraftKey } from "./reviewDrafts";
 import { Opinions } from "./Opinions";
+import { IngredientSearch } from "../components/IngredientSearch";
 import { Select } from "../components/Select";
 
-const prices = new Intl.NumberFormat("ru-RU", {
-  style: "currency", currency: "RUB", minimumFractionDigits: 0,
-});
+import { rubles } from "../currency";
+
+const dishesPerSpread = 2;
+const spreadsPerPage = 20 / dishesPerSpread;
 const ratings = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function DishFeedback({ dish }: { dish: Dish }) {
@@ -28,20 +30,27 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const category = selectedCategory;
   const [query, setQuery] = useState("");
-  const [spread, setSpread] = useState(0);
+  const [ingredients, setIngredients] = useState<string[]>([]);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [ingredientError, setIngredientError] = useState("");
+  const [position, setPosition] = useState({ category, spread: 0 });
+  const spread = position.category === category ? position.spread : 0;
+  if (position.category !== category) setPosition({ category, spread: 0 });
+  function setSpread(next: number) { setPosition({ category, spread: next }); }
   const [direction, setDirection] = useState("forward");
   const [result, setResult] = useState<Page<Dish>>();
   const [error, setError] = useState("");
   const catalog = useRef<HTMLElement>(null);
-  // The catalogue API returns 20 dishes per page, or ten two-page spreads.
-  const page = Math.floor(spread / 10) + 1;
-  const offset = (spread % 10) * 2;
-  const more = !!result && (offset + 2 < result.items.length || result.has_more);
+  const page = Math.floor(spread / spreadsPerPage) + 1;
+  const offset = (spread % spreadsPerPage) * dishesPerSpread;
+  const more = !!result && (offset + dishesPerSpread < result.items.length || result.has_more);
 
   useEffect(() => {
     const controller = new AbortController();
     api<Category[]>("/categories", { signal: controller.signal })
       .then(setCategories).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
+    api<string[]>("/ingredients", {signal:controller.signal}).then(setIngredients)
+      .catch(e => { if (!controller.signal.aborted) setIngredientError(message(e)); });
     return () => controller.abort();
   }, []);
 
@@ -51,11 +60,12 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
     setError("");
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ page: String(page), q: query, category });
+      for (const ingredient of excluded) params.append("exclude", ingredient);
       api<Page<Dish>>("/dishes?" + params, { signal: controller.signal }).then(setResult)
         .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [category, query, page]);
+  }, [category, query, page, excluded]);
 
   function openBook() {
     catalog.current?.focus({ preventScroll: true });
@@ -89,19 +99,27 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
         <label>Название блюда<input type="search" placeholder="Найти блюдо" maxLength={120} value={query} onChange={e => { setQuery(e.target.value); setSpread(0); }} /></label>
         <div className="field-label">Категория<Select label="Категория меню" value={category} onChange={value => { location.hash = value ? `#/?category=${value}` : "#/"; }}
           options={[{ value: "", label: "Все категории" }, ...categories.map(c => ({ value: String(c.id), label: c.name }))]} /></div>
+        {ingredients.length > excluded.length && excluded.length < 20 && <IngredientSearch
+          options={ingredients.filter(item => !excluded.includes(item))}
+          onSelect={item => { setExcluded(items => [...items, item]); setSpread(0); }} />}
+        {excluded.length === 20 && <small role="status">Можно исключить до 20 ингредиентов</small>}
+        {excluded.length > 0 && <div className="actions ingredient-chips" aria-label="Исключённые ингредиенты">
+          {excluded.map(item => <button type="button" key={item} aria-label={"Вернуть ингредиент "+item} onClick={() => {setExcluded(items => items.filter(value => value !== item));setSpread(0);}}>{item} ×</button>)}
+        </div>}
+        {ingredientError && <p role="alert">{ingredientError}</p>}
       </div>
       <div className="menu-paper" aria-busy={!result && !error}>
         {error ? <p className="menu-status" role="alert">{error}</p> : !result ? <p className="menu-status" role="status">Загружаем меню…</p> :
           result.items.length === 0 ? <p className="menu-status">Блюда не найдены.</p> :
           <ul className={`menu-spread turn-${direction}`} key={spread}>
-            {result.items.slice(offset, offset + 2).map(d => <li className="menu-leaf" key={d.id}>
+            {result.items.slice(offset, offset + dishesPerSpread).map(d => <li className="menu-leaf" key={d.id}>
               <p className="menu-category"><a href={`#/?category=${d.category_id}`}>{categories.find(c => c.id === d.category_id)?.name}</a></p>
               <h2><a href={`#/dishes/${d.id}`}>{d.name}</a></h2>
               <a className="menu-photo" href={`#/dishes/${d.id}`} aria-label={`Открыть блюдо: ${d.name}`}>
                 {d.photo ? <img src={d.photo} alt={d.name} loading="lazy" /> : <span>Фото скоро появится</span>}
               </a>
               <div>
-                <p className="menu-price">{prices.format(Number(d.price))}</p>
+                <p className="menu-price">{rubles.format(Number(d.price))}</p>
                 <DishFeedback dish={d} />
               </div>
             </li>)}
@@ -136,7 +154,7 @@ export function DishPage({ id, user }: { id: string; user: User | null | undefin
   }, [id, revision]);
 
   return <>
-    <a href="#/">К меню</a>
+    <a href="#/" className="nav-pill">К меню</a>
     {error && <p role="alert">{error}</p>}
     {!error && !dish && <p role="status">Загружаем блюдо…</p>}
     {!error && dish && <>

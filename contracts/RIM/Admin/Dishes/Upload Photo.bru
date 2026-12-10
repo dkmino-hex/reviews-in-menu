@@ -5,7 +5,7 @@ meta {
 }
 
 put {
-  url: {{baseURL}}/admin/dishes/{{dishId}}/photo
+  url: {{baseURL}}/admin/dishes/{{dishId}}/photo?version={{dishVersion}}
   body: file
   auth: inherit
 }

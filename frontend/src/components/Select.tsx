@@ -103,7 +103,7 @@ export function Select({ label, options, value, defaultValue = "", onChange, nam
       {options.map((option, index) => <li key={option.value} id={`${id}-${index}`} role="option"
         aria-selected={selected === option.value} aria-disabled={option.disabled || undefined}
         className={index === active ? "is-active" : ""} onPointerMove={() => { if (!option.disabled) setActive(index); }}
-        onPointerDown={e => e.preventDefault()} onClick={() => choose(index)}>{option.label}<span aria-hidden="true">{selected === option.value ? "✓" : ""}</span></li>)}
+        onPointerDown={e => e.preventDefault()} onClick={() => choose(index)}><span className="select-option-label">{option.label}</span>{selected === option.value && <span className="select-option-mark" aria-hidden="true">✓</span>}</li>)}
     </ul>}
     {invalid && <small id={`${id}-error`} role="alert">Выберите значение</small>}
   </div>;

@@ -1,0 +1,15 @@
+meta {
+  name: Delete Dish
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{baseURL}}/admin/dishes/{{dishId}}?version={{dishVersion}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 204
+}

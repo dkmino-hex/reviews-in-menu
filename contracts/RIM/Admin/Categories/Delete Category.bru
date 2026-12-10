@@ -1,0 +1,15 @@
+meta {
+  name: Delete Category
+  type: http
+  seq: 3
+}
+
+delete {
+  url: {{baseURL}}/admin/categories/{{categoryId}}?version={{categoryVersion}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 204
+}

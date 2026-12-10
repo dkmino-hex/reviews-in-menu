@@ -50,7 +50,7 @@ paths:
     get:
       summary: Найти блюда
       operationId: "listDishes"
-      parameters: [{"name":"q","in":"query","required":false,"schema":{"type":"string"}},{"name":"category","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}}]
+      parameters: [{"name":"q","in":"query","required":false,"schema":{"type":"string"}},{"name":"category","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"exclude","in":"query","schema":{"type":"array","maxItems":20,"items":{"type":"string"}}}]
       responses:
         "200":
           description: "Успешный ответ"
@@ -690,7 +690,8 @@ paths:
               properties:
                 name:
                   type: "string"
-              required: ["name"]
+                version: {type: integer, minimum: 1}
+              required: ["name","version"]
       responses:
         "200":
           description: "Успешный ответ"
@@ -704,11 +705,44 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
+    delete:
+      summary: Удалить пустую категорию
+      operationId: deleteCategory
+      security: [{session: []}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","required":true,"schema":{"type":"integer","minimum":1}}]
+      responses:
+        "204": {description: "Запись удалена"}
+        "409": {description: "Запись используется или её версия устарела"}
   "/admin/dishes":
+    get:
+      summary: Список блюд для редактора
+      operationId: listAdminDishes
+      security: [{session: []}]
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: category, in: query, schema: {type: integer, minimum: 1}}
+        - {name: visibility, in: query, schema: {enum: [visible, hidden]}}
+      responses:
+        "200":
+          description: "Страница блюд"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, has_more]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Dish"}}
+                  has_more: {type: boolean}
     post:
       summary: Создать блюдо
       operationId: "createdishes"
       security: [{"session":[]}]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Повтор того же запроса с тем же ключом возвращает ID ранее созданного блюда.
+          schema: {type: string, format: uuid}
       requestBody:
         required: true
         content:
@@ -727,6 +761,7 @@ paths:
                     type: "integer"
                     minimum: 1
                 required: ["id"]
+        "409": {description: "Ключ ранее использован с другими данными"}
         default:
           description: "Ошибка запроса"
           content:
@@ -734,6 +769,17 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
   "/admin/dishes/{id}":
+    get:
+      summary: Получить блюдо в редакторе
+      operationId: getAdminDish
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      security: [{session: []}]
+      responses:
+        "200":
+          description: "Блюдо"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Dish"}
     put:
       summary: Изменить блюдо
       operationId: "updatedishes"
@@ -744,7 +790,9 @@ paths:
         content:
           "application/json":
             schema:
-              "$ref": "#/components/schemas/DishInput"
+              allOf:
+                - $ref: "#/components/schemas/DishInput"
+                - {required: [version]}
       responses:
         "200":
           description: "Успешный ответ"
@@ -763,11 +811,19 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
+    delete:
+      summary: Удалить блюдо без отзывов
+      operationId: deleteDish
+      security: [{session: []}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","required":true,"schema":{"type":"integer","minimum":1}}]
+      responses:
+        "204": {description: "Запись удалена"}
+        "409": {description: "Запись используется или её версия устарела"}
   "/admin/dishes/{id}/photo":
     put:
       summary: Установить фотографию блюда
       operationId: "uploadPhoto"
-      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
       requestBody:
         required: true
@@ -786,7 +842,7 @@ paths:
     delete:
       summary: Удалить фотографию блюда
       operationId: "removePhoto"
-      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}},{"name":"version","in":"query","required":true,"schema":{"type":"integer","minimum":1}}]
       security: [{"session":[]}]
       responses:
         "204":
@@ -801,7 +857,7 @@ paths:
     get:
       summary: Получить список посетителей
       operationId: "listVisitors"
-      parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}}]
+      parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"q","in":"query","schema":{"type":"string","maxLength":120}},{"name":"status","in":"query","schema":{"enum":["active","blocked"]}}]
       security: [{"session":[]}]
       responses:
         "200":
@@ -841,16 +897,46 @@ paths:
                   type: "boolean"
                 reason:
                   type: "string"
-              required: ["blocked","reason"]
+                  maxLength: 250
+                version: {type: integer, minimum: 1}
+              required: ["blocked","version"]
+              if: {properties: {blocked: {const: true}}}
+              then: {required: [reason], properties: {reason: {minLength: 1}}}
       responses:
         "204":
           description: "Успешный ответ"
+        "409":
+          description: "Версия устарела. Ответ содержит актуальный статус посетителя."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code, visitor]
+                properties:
+                  error: {type: string}
+                  code: {const: stale_version}
+                  visitor:
+                    type: object
+                    required: [blocked, version]
+                    properties:
+                      blocked: {type: boolean}
+                      version: {type: integer, minimum: 1}
         default:
           description: "Ошибка запроса"
           content:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/ingredients":
+    get:
+      summary: Список ингредиентов видимых блюд
+      operationId: listIngredients
+      responses:
+        "200":
+          description: "Список ингредиентов"
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
   "/admin/review-dishes":
     get:
       summary: Блюда для фильтра отзывов
@@ -869,11 +955,30 @@ paths:
                   properties:
                     id: {type: integer, minimum: 1}
                     name: {type: string}
+  "/admin/dishes/{id}/visibility":
+    patch:
+      summary: Снять блюдо с меню или вернуть
+      operationId: setDishVisibility
+      security: [{session: []}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, visible]
+              properties:
+                version: {type: integer, minimum: 1}
+                visible: {type: boolean}
+      responses:
+        "204": {description: "Видимость обновлена"}
+        "409": {description: "Версия устарела"}
   "/admin/audit":
     get:
       summary: Посмотреть журнал действий
       operationId: "listAudit"
-      parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"entity","in":"query","required":false,"schema":{"type":"string"}},{"name":"since","in":"query","required":false,"schema":{"type":"string","format":"date"}}]
+      parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"entity","in":"query","required":false,"schema":{"type":"string"}},{"name":"since","in":"query","required":false,"description":"Начало дня по московскому времени","schema":{"type":"string","format":"date"}}]
       security: [{"session":[]}]
       responses:
         "200":
@@ -1015,6 +1120,7 @@ components:
     Category:
       type: "object"
       properties:
+        version: {type: integer, minimum: 1}
         id:
           type: "integer"
           minimum: 1
@@ -1024,6 +1130,8 @@ components:
     DishInput:
       type: "object"
       properties:
+        version: {type: integer, minimum: 1}
+        visible: {type: boolean}
         category_id:
           type: "integer"
           minimum: 1
@@ -1047,6 +1155,8 @@ components:
     Dish:
       type: "object"
       properties:
+        version: {type: integer, minimum: 1}
+        visible: {type: boolean}
         category_id:
           type: "integer"
           minimum: 1
@@ -1120,6 +1230,7 @@ components:
     Visitor:
       type: "object"
       properties:
+        version: {type: integer, minimum: 1}
         id:
           type: "integer"
           minimum: 1
@@ -1135,6 +1246,16 @@ components:
     AuditEvent:
       type: "object"
       properties:
+        actor_name: {type: [string, "null"]}
+        entity_name: {type: [string, "null"]}
+        field_changes:
+          type: [object, "null"]
+          additionalProperties:
+            type: object
+            required: [before, after]
+            properties:
+              before: {type: string}
+              after: {type: string}
         id:
           type: "integer"
           minimum: 1

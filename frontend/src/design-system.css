@@ -29,11 +29,15 @@ a.menu-photo { color: var(--muted); text-decoration: none; }
 .select-trigger .icon { transition: transform .18s; }
 .select-trigger[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .select-trigger[aria-invalid="true"] { border-color: #8a3028; }
-.select-options { position: absolute; z-index: 20; top: calc(100% + .4rem); inset-inline: 0; min-width: 0; max-height: 16rem; overflow: auto; list-style: none; padding: .4rem; margin: 0; border: 1px solid var(--line); border-radius: var(--radius-popup); background: var(--paper); box-shadow: var(--shadow-paper); font-size: .875rem; }
-.select-options li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .65rem .7rem; border-radius: .65rem; cursor: pointer; overflow-wrap: anywhere; }
+.select-options { position: absolute; z-index: 20; top: calc(100% + .4rem); inset-inline-start: 0; min-inline-size: 100%; inline-size: max-content; max-inline-size: max(100%, min(16rem, 70vw)); max-height: 16rem; overflow: auto; list-style: none; padding: .4rem; margin: 0; border: 1px solid var(--line); border-radius: var(--radius-popup); background: var(--paper); box-shadow: var(--shadow-paper); font-size: .875rem; }
+.select-options li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .55rem .65rem; border-radius: .65rem; cursor: pointer; overflow-wrap: anywhere; }
+.select-options li:hover { background: var(--paper-tint); }
 .select-options li.is-active, .select-options li[aria-selected="true"] { background: var(--paper-tint); color: var(--ink); }
 .select-options li[aria-disabled="true"] { opacity: .45; cursor: default; }
-.select-options li > span { color: #9a3907; }
+.select-options .select-option-mark { color: #9a3907; flex: none; }
+.select-option-label { overflow-wrap: anywhere; }
+.ingredient-empty:not(:empty) { padding: .6rem .8rem; color: var(--muted); }
+.ingredient-empty:empty { padding: 0; border: 0; box-shadow: none; pointer-events: none; }
 .paper-dialog { width: min(30rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 1px solid var(--line); border-radius: 1.4rem; background: var(--paper); color: var(--ink); box-shadow: 0 16px 60px #2b1a0729; }
 .paper-dialog::backdrop { background: #2b1a074d; }
 .dialog-content { padding: clamp(1rem, 4vw, 1.5rem); }

@@ -1,0 +1,15 @@
+meta {
+  name: Dish
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseURL}}/admin/dishes/{{dishId}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

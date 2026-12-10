@@ -248,19 +248,26 @@ func (s server) visitors(w http.ResponseWriter, r *http.Request) {
 	type visitor struct {
 		user
 		Blocked bool `json:"blocked"`
+		Version int  `json:"version"`
 	}
 	page, ok := pageNumber(w, r)
 	if !ok {
 		return
 	}
-	rows, err := s.db.Query(r.Context(), "SELECT id,login,display_name,role,blocked FROM app_user WHERE role='visitor' ORDER BY id DESC LIMIT 21 OFFSET $1", (page-1)*20)
+	q := clean(r.URL.Query().Get("q"))
+	status := r.URL.Query().Get("status")
+	if (q != "" && !validText(q, 120)) || (status != "" && status != "blocked" && status != "active") {
+		fail(w, 400, "Неверный фильтр посетителей")
+		return
+	}
+	rows, err := s.db.Query(r.Context(), "SELECT id,login,display_name,role,blocked,version FROM app_user WHERE role='visitor' AND ($2='' OR blocked=($2='blocked')) AND ($3='' OR strpos(lower(login),lower($3))>0 OR strpos(lower(display_name),lower($3))>0) ORDER BY id DESC LIMIT 21 OFFSET $1", (page-1)*20, status, q)
 	if err != nil {
 		internal(w, err)
 		return
 	}
 	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (visitor, error) {
 		var v visitor
-		err := row.Scan(&v.ID, &v.Login, &v.Name, &v.Role, &v.Blocked)
+		err := row.Scan(&v.ID, &v.Login, &v.Name, &v.Role, &v.Blocked, &v.Version)
 		return v, err
 	})
 	if err != nil {
@@ -268,6 +275,11 @@ func (s server) visitors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pageReply(w, result)
+}
+
+type visitorState struct {
+	Blocked bool `json:"blocked"`
+	Version int  `json:"version"`
 }
 
 func (s server) block(w http.ResponseWriter, r *http.Request) {
@@ -282,25 +294,29 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Blocked *bool
 		Reason  string
+		Version int
 	}
 	if !decode(w, r, &in) {
 		return
 	}
 	in.Reason = clean(in.Reason)
-	if in.Blocked == nil || in.Reason == "" || strings.ContainsRune(in.Reason, 0) || len(in.Reason) > 1000 {
+	if in.Blocked == nil || (*in.Blocked && in.Reason == "") || (in.Reason != "" && !validText(in.Reason, 250)) || in.Version < 1 {
 		fail(w, 400, "Укажите состояние и причину")
 		return
 	}
 	ctx := r.Context()
+	var current visitorState
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var blocked bool
-		if err := tx.QueryRow(ctx, "SELECT blocked FROM app_user WHERE id=$1 AND role='visitor' FOR UPDATE", id).Scan(&blocked); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT blocked,version FROM app_user WHERE id=$1 AND role='visitor' FOR UPDATE", id).Scan(&current.Blocked, &current.Version); err != nil {
 			return err
 		}
-		if blocked == *in.Blocked {
+		if current.Version != in.Version {
+			return errStale
+		}
+		if current.Blocked == *in.Blocked {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, "UPDATE app_user SET blocked=$2 WHERE id=$1", id, *in.Blocked); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE app_user SET blocked=$2,version=version+1 WHERE id=$1", id, *in.Blocked); err != nil {
 			return err
 		}
 		action := "visitor.unblock"
@@ -310,8 +326,12 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return event(r, tx, u.ID, action, "visitor", id, map[string]string{"reason": in.Reason})
+		return event(r, tx, u.ID, action, "visitor", id, map[string]string{"reason": in.Reason, "blocked": map[bool]string{true: "Активен → Заблокирован", false: "Заблокирован → Активен"}[*in.Blocked]})
 	})
+	if errors.Is(err, errStale) {
+		reply(w, 409, map[string]any{"error": "Статус изменил другой администратор.", "code": "stale_version", "visitor": current})
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 404, "Посетитель не найден")
 		return
@@ -327,7 +347,17 @@ func event(r *http.Request, tx pgx.Tx, actor int64, action, kind string, id int6
 	if details == nil {
 		details = map[string]string{}
 	}
-	_, err := tx.Exec(r.Context(), "INSERT INTO audit_event(actor_id,action,entity_type,entity_id,details) VALUES ($1,$2,$3,$4,$5)", actor, action, kind, id, details)
+	return namedEvent(r, tx, actor, action, kind, id, "", details, nil)
+}
+
+func namedEvent(r *http.Request, tx pgx.Tx, actor int64, action, kind string, id int64, name string, details map[string]string, changes map[string]auditChange) error {
+	_, err := tx.Exec(r.Context(), `INSERT INTO audit_event(actor_id,action,entity_type,entity_id,details,actor_name,entity_name,field_changes)
+        SELECT u.id,$2,$3,$4,$5,u.display_name,coalesce(nullif($6,''),
+          CASE $3
+            WHEN 'visitor' THEN (SELECT display_name FROM app_user WHERE id=$4)
+            WHEN 'review' THEN (SELECT d.name FROM review r JOIN dish d ON d.id=r.dish_id WHERE r.id=$4)
+          END),$7
+        FROM app_user u WHERE u.id=$1`, actor, action, kind, id, details, name, changes)
 	return err
 }
 
@@ -339,18 +369,19 @@ func (s server) audit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	since := time.Time{}
+	var since *time.Time
 	if value := r.URL.Query().Get("since"); value != "" {
 		parsed, err := time.Parse("2006-01-02", value)
 		if err != nil {
 			fail(w, 400, "Неверная дата")
 			return
 		}
-		since = parsed
+		since = &parsed
 	}
 	rows, err := s.db.Query(r.Context(), `SELECT jsonb_build_object('id',id,'actor_id',actor_id,'action',action,
-        'entity_type',entity_type,'entity_id',entity_id,'details',details,'created_at',created_at)
-        FROM audit_event WHERE ($2='' OR entity_type=$2) AND created_at >= $3 ORDER BY id DESC LIMIT 21 OFFSET $1`, (page-1)*20, r.URL.Query().Get("entity"), since)
+        'entity_type',entity_type,'entity_id',entity_id,'details',details,'created_at',created_at,
+        'actor_name',actor_name,'entity_name',entity_name,'field_changes',field_changes)
+        FROM audit_event WHERE ($2='' OR entity_type=$2) AND ($3::date IS NULL OR created_at >= ($3::date::timestamp AT TIME ZONE 'Europe/Moscow')) ORDER BY id DESC LIMIT 21 OFFSET $1`, (page-1)*20, r.URL.Query().Get("entity"), since)
 	if err != nil {
 		internal(w, err)
 		return

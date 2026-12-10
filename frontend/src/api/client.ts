@@ -1,4 +1,4 @@
-export type Category = { id: number; name: string };
+export type Category = { id: number; name: string; version: number };
 export type DishInput = {
   category_id: number; name: string; description: string; ingredients: string;
   price: string; portion: string | null; unit: string | null; aliases: string[];
@@ -11,6 +11,8 @@ export type OpinionSummary = {
 };
 export type Dish = DishInput & {
   id: number;
+  version: number;
+  visible: boolean;
   photo: string | null;
   average_rating: number | null;
   rating_count: number;
@@ -19,8 +21,19 @@ export type Dish = DishInput & {
   my_review_state?: "pending" | "published" | "hidden" | "removed";
 };
 export type User = { id: number; login: string; name: string; role: "visitor" | "admin" };
-export type Visitor = User & { blocked: boolean };
-export type AuditEvent = { id: number; actor_id: number; action: string; entity_type: string; entity_id: number; created_at: string; details: { reason?: string } };
+export type Visitor = User & { blocked: boolean; version: number };
+export type AuditEvent = {
+  id: number;
+  actor_id: number;
+  actor_name?: string | null;
+  entity_name?: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: number;
+  created_at: string;
+  details: Record<string, string>;
+  field_changes?: Record<string, { before: string; after: string }> | null;
+};
 export type Page<T> = { items: T[]; has_more: boolean; pending_count?: number };
 export type Review = { id: number; rating: number; body: string; created_at: string; tone?: Tone | null };
 export type ReviewFeedback = { helpful: number; unhelpful: number; my_vote: -1 | 0 | 1; can_vote: boolean };
@@ -56,8 +69,8 @@ export async function api<T = void>(path: string, options?: RequestInit): Promis
   return response.json() as Promise<T>;
 }
 
-export function json<T = void>(path: string, method: string, body: object) {
-  return api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export function json<T = void>(path: string, method: string, body: object, headers?: Record<string, string>) {
+  return api<T>(path, { method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
 }
 
 export function message(error: unknown) {

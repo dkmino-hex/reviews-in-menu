@@ -74,28 +74,50 @@ function App() {
   }
 
   const id = /^\/dishes\/([^/]+)$/.exec(route)?.[1];
-  const category = new URLSearchParams(route.split("?")[1] ?? "").get("category") ?? "";
+  const [routePath, routeQuery] = route.split("?", 2);
+  const params = new URLSearchParams(routeQuery);
+  const category = params.get("category") ?? "";
+  const editorDish = params.get("dish") ?? "";
+  const login = route === "/login";
+  const register = route === "/register";
+  const profile = route === "/profile";
+  const admin = routePath === "/admin";
+  const menu = !id && !["/profile", "/admin", "/login", "/register"].includes(routePath);
+
+  function renderPage() {
+    if (login || register) return <Auth key={route} register={register} onLogin={updateUser} />;
+    if (id) return <DishPage key={id + "-" + (user?.id ?? "guest")} id={id} user={user} />;
+    if (!profile && !admin) return <Menu selectedCategory={category} />;
+    if (user === undefined) return <p role="status">Проверяем сеанс…</p>;
+    if (!user) return <p><a href="#/login">Войдите в аккаунт</a></p>;
+    if (profile) return <Profile key={user.id} user={user} onUpdate={updateUser} />;
+    if (user.role !== "admin") return <p>Доступно администратору.</p>;
+    return <Admin key={user.id + ":" + editorDish} adminID={user.id} editorDish={editorDish} />;
+  }
+
   return <>
     <header className="site-header"><nav aria-label="Основная навигация">
       <a href="#/" className="brand" aria-label="Разбивака — меню ресторана">Разбивака</a>
       <div className="header-actions">
-      <a href="#/" className="nav-pill" aria-current={!id && !["/profile", "/admin", "/login", "/register"].includes(route) ? "page" : undefined}><Icon name="book" />Меню</a>
-      {user ? <>
-        <a href="#/profile" className="nav-pill" aria-current={route === "/profile" ? "page" : undefined}><Icon name="user" />Профиль</a>
-        {user.role === "admin" && <a href="#/admin" className="nav-pill" aria-current={route === "/admin" ? "page" : undefined}><Icon name="settings" />Кабинет</a>}
-        <button className="nav-pill" onClick={logout}><Icon name="logout" />Выйти</button>
-      </> : user === undefined ? <span className="nav-pill" role="status">Проверяем сеанс…</span> : <><a href="#/login" className="nav-pill" aria-current={route === "/login" ? "page" : undefined}>Войти</a><a href="#/register" className="nav-pill nav-primary" aria-current={route === "/register" ? "page" : undefined}>Регистрация<Icon name="arrow" /></a></>}
+        <a href="#/" className="nav-pill" aria-current={menu ? "page" : undefined}><Icon name="book" />Меню</a>
+        {user && <>
+          <a href="#/profile" className="nav-pill" aria-current={profile ? "page" : undefined}><Icon name="user" />Профиль</a>
+          {user.role === "admin" &&
+            <a href="#/admin" className="nav-pill" aria-current={admin ? "page" : undefined}><Icon name="settings" />Кабинет</a>}
+          <button className="nav-pill" onClick={logout}><Icon name="logout" />Выйти</button>
+        </>}
+        {user === undefined && <span className="nav-pill" role="status">Проверяем сеанс…</span>}
+        {user === null && <>
+          <a href="#/login" className="nav-pill" aria-current={login ? "page" : undefined}>Войти</a>
+          <a href="#/register" className="nav-pill nav-primary" aria-current={register ? "page" : undefined}>
+            Регистрация<Icon name="arrow" />
+          </a>
+        </>}
       </div>
     </nav></header>
     <main>
       {error && <p role="alert">{error}</p>}
-      {route === "/login" || route === "/register" ? <Auth key={route} register={route === "/register"} onLogin={updateUser} />
-        : route === "/profile" || route === "/admin" ? (
-          user === undefined ? <p role="status">Проверяем сеанс…</p>
-            : !user ? <p><a href="#/login">Войдите в аккаунт</a></p>
-            : route === "/profile" ? <Profile key={user.id} user={user} onUpdate={updateUser} />
-            : user.role === "admin" ? <Admin /> : <p>Доступно администратору.</p>
-        ) : id ? <DishPage key={`${id}-${user?.id ?? "guest"}`} id={id} user={user} /> : <Menu key={category} selectedCategory={category} />}
+      {renderPage()}
     </main>
     {expired && user && <SessionDialog key={user.id} user={user} onLogin={updateUser} onLeave={() => { updateUser(null); location.hash = "#/login"; }} />}
   </>;

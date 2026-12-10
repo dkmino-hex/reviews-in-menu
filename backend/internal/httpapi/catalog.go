@@ -4,19 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type category struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
 }
 
 type dishInput struct {
@@ -28,6 +26,8 @@ type dishInput struct {
 	Portion     *string  `json:"portion"`
 	Unit        *string  `json:"unit"`
 	Aliases     []string `json:"aliases"`
+	Version     int      `json:"version"`
+	Visible     *bool    `json:"visible,omitempty"`
 }
 
 type dish struct {
@@ -60,7 +60,7 @@ const dishColumns = `d.id,d.category_id,d.name,d.description,d.ingredients,d.pri
             SELECT label,tone,count(*) AS count FROM published_review_opinion WHERE dish_id=d.id AND ` + opinionPeriod + `
             GROUP BY label,tone ORDER BY count DESC,label,tone LIMIT 3
         ) p)
-    )`
+    ), d.version, d.visible`
 
 const dishSource = ` FROM dish d CROSS JOIN LATERAL (
     SELECT avg(r.rating)::float8 AS average, count(*) AS count
@@ -69,7 +69,7 @@ const dishSource = ` FROM dish d CROSS JOIN LATERAL (
 
 func readDish(row pgx.CollectableRow) (dish, error) {
 	var d dish
-	err := row.Scan(&d.ID, &d.CategoryID, &d.Name, &d.Description, &d.Ingredients, &d.Price, &d.Portion, &d.Unit, &d.Photo, &d.Aliases, &d.AverageRating, &d.RatingCount, &d.ReviewExcerpt, &d.Opinions, &d.MyReviewState)
+	err := row.Scan(&d.ID, &d.CategoryID, &d.Name, &d.Description, &d.Ingredients, &d.Price, &d.Portion, &d.Unit, &d.Photo, &d.Aliases, &d.AverageRating, &d.RatingCount, &d.ReviewExcerpt, &d.Opinions, &d.Version, &d.Visible, &d.MyReviewState)
 	if d.Photo != nil {
 		*d.Photo = "/api/v1/photos/" + *d.Photo
 	}
@@ -78,6 +78,12 @@ func readDish(row pgx.CollectableRow) (dish, error) {
 
 func (s server) catalogRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/categories", s.categories)
+	m.HandleFunc("GET /api/v1/ingredients", s.ingredients)
+	m.HandleFunc("GET /api/v1/admin/dishes", s.dishes)
+	m.HandleFunc("GET /api/v1/admin/dishes/{id}", s.dish)
+	m.HandleFunc("PATCH /api/v1/admin/dishes/{id}/visibility", s.dishVisibility)
+	m.HandleFunc("DELETE /api/v1/admin/dishes/{id}", s.deleteCatalogEntry)
+	m.HandleFunc("DELETE /api/v1/admin/categories/{id}", s.deleteCatalogEntry)
 	m.HandleFunc("GET /api/v1/dishes", s.dishes)
 	m.HandleFunc("GET /api/v1/dishes/{id}", s.dish)
 	m.HandleFunc("GET /api/v1/photos/{key}", s.photo)
@@ -117,7 +123,7 @@ func pageReply[T any](w http.ResponseWriter, items []T) {
 }
 
 func (s server) categories(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.Query(r.Context(), "SELECT id,name FROM category ORDER BY name,id")
+	rows, err := s.db.Query(r.Context(), "SELECT id,name,version FROM category ORDER BY name,id")
 	if err != nil {
 		internal(w, err)
 		return
@@ -133,7 +139,35 @@ func (s server) categories(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, result)
 }
 
+func (s server) ingredients(w http.ResponseWriter, r *http.Request) {
+	var raw json.RawMessage
+	if err := s.db.QueryRow(r.Context(), "SELECT coalesce(json_agg(name ORDER BY name),'[]') FROM (SELECT DISTINCT unnest(ingredient_names) AS name FROM dish WHERE visible) i WHERE name<>''").Scan(&raw); err != nil {
+		internal(w, err)
+		return
+	}
+	reply(w, 200, raw)
+}
+
 func (s server) dishes(w http.ResponseWriter, r *http.Request) {
+	admin := strings.HasPrefix(r.URL.Path, "/api/v1/admin/")
+	if admin {
+		if _, ok := s.require(w, r, true); !ok {
+			return
+		}
+	}
+	visibility := r.URL.Query().Get("visibility")
+	excluded := r.URL.Query()["exclude"]
+	if (visibility != "" && visibility != "visible" && visibility != "hidden") || len(excluded) > 20 {
+		fail(w, 400, "Неверный фильтр меню")
+		return
+	}
+	for i, s := range excluded {
+		excluded[i] = strings.ToLower(clean(s))
+		if !validText(excluded[i], 600) {
+			fail(w, 400, "Неверный ингредиент")
+			return
+		}
+	}
 	page, ok := pageNumber(w, r)
 	if !ok {
 		return
@@ -156,7 +190,10 @@ func (s server) dishes(w http.ResponseWriter, r *http.Request) {
         WHERE ($1::bigint=0 OR d.category_id=$1)
           AND (strpos(lower(d.name),lower($2))>0 OR EXISTS (
               SELECT 1 FROM dish_alias WHERE dish_id=d.id AND strpos(lower(alias),lower($2))>0))
-        ORDER BY d.name,d.id LIMIT 21 OFFSET $3`, categoryID, q, (page-1)*20)
+        AND ($4 OR d.visible)
+        AND ($5='' OR d.visible=($5='visible'))
+        AND NOT (d.ingredient_names && coalesce($6::text[],'{}'))
+        ORDER BY d.name,d.id LIMIT 21 OFFSET $3`, categoryID, q, (page-1)*20, admin, visibility, excluded)
 	if err != nil {
 		internal(w, err)
 		return
@@ -170,6 +207,12 @@ func (s server) dishes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) dish(w http.ResponseWriter, r *http.Request) {
+	admin := strings.HasPrefix(r.URL.Path, "/api/v1/admin/")
+	if admin {
+		if _, ok := s.require(w, r, true); !ok {
+			return
+		}
+	}
 	id, ok := pathID(w, r)
 	if !ok {
 		return
@@ -180,7 +223,7 @@ func (s server) dish(w http.ResponseWriter, r *http.Request) {
         JOIN app_user u ON u.id=s.user_id
         WHERE r.dish_id=d.id AND r.publication_state IN ('pending','published','hidden','removed')
           AND s.token_hash=$2 AND s.expires_at>now() AND NOT u.blocked
-    )`+dishSource+" WHERE d.id=$1", id, sessionHash(r))
+    )`+dishSource+" WHERE d.id=$1 AND ($3 OR d.visible)", id, sessionHash(r), admin)
 	if err != nil {
 		internal(w, err)
 		return
@@ -195,154 +238,4 @@ func (s server) dish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, d)
-}
-
-func catalogError(w http.ResponseWriter, err error) {
-	var pgerr *pgconn.PgError
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		fail(w, 404, "Запись не найдена")
-	case errors.As(err, &pgerr) && pgerr.Code == "23505":
-		fail(w, 409, "Такое название уже есть")
-	case errors.As(err, &pgerr) && pgerr.Code == "23503":
-		fail(w, 400, "Выберите существующую категорию")
-	default:
-		internal(w, err)
-	}
-}
-
-func (s server) saveCategory(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.require(w, r, true)
-	if !ok {
-		return
-	}
-	var in struct{ Name string }
-	if !decode(w, r, &in) {
-		return
-	}
-	in.Name = clean(in.Name)
-	if !validText(in.Name, 80) {
-		fail(w, 400, "Укажите название категории до 80 символов")
-		return
-	}
-	var id int64
-	if r.Method == "PUT" {
-		id, ok = pathID(w, r)
-		if !ok {
-			return
-		}
-	}
-	ctx := r.Context()
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		action := "category.update"
-		if r.Method == "POST" {
-			action = "category.create"
-			if err := tx.QueryRow(ctx, "INSERT INTO category(name) VALUES ($1) RETURNING id", in.Name).Scan(&id); err != nil {
-				return err
-			}
-		} else {
-			if err := tx.QueryRow(ctx, "UPDATE category SET name=$2 WHERE id=$1 RETURNING id", id, in.Name).Scan(&id); err != nil {
-				return err
-			}
-		}
-		return event(r, tx, u.ID, action, "category", id, nil)
-	})
-	if err != nil {
-		catalogError(w, err)
-		return
-	}
-	reply(w, 200, category{id, in.Name})
-}
-
-var priceFormat = regexp.MustCompile(`^[0-9]{1,8}(\.[0-9]{1,2})?$`)
-var portionFormat = regexp.MustCompile(`^[0-9]{1,6}(\.[0-9]{1,2})?$`)
-
-func validText(value string, max int) bool {
-	return value != "" && !strings.ContainsRune(value, 0) && utf8.RuneCountInString(value) <= max
-}
-
-func (in *dishInput) validate() string {
-	in.Name = clean(in.Name)
-	if in.CategoryID <= 0 || !validText(in.Name, 120) {
-		return "Укажите категорию и название блюда"
-	}
-	if len(in.Description) > 6000 || len(in.Ingredients) > 6000 || strings.ContainsRune(in.Description+in.Ingredients, 0) {
-		return "Проверьте описание и состав блюда"
-	}
-	if !priceFormat.MatchString(in.Price) {
-		return "Укажите неотрицательную цену с точностью до двух знаков"
-	}
-	if in.Portion != nil && in.Unit != nil {
-		amount, _ := strconv.ParseFloat(*in.Portion, 64)
-		if !portionFormat.MatchString(*in.Portion) || amount <= 0 || (*in.Unit != "g" && *in.Unit != "ml") {
-			return "Укажите положительный размер порции в граммах или миллилитрах"
-		}
-	} else if in.Portion != nil || in.Unit != nil {
-		return "Укажите размер и единицу порции вместе"
-	}
-	if len(in.Aliases) > 20 {
-		return "Допускается до 20 вариантов названия"
-	}
-	for i, alias := range in.Aliases {
-		in.Aliases[i] = strings.ToLower(clean(alias))
-		if !validText(in.Aliases[i], 120) {
-			return "Проверьте варианты названия"
-		}
-	}
-	slices.Sort(in.Aliases)
-	in.Aliases = slices.Compact(in.Aliases)
-	return ""
-}
-
-func (s server) saveDish(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.require(w, r, true)
-	if !ok {
-		return
-	}
-	var in dishInput
-	if !decode(w, r, &in) {
-		return
-	}
-	if message := in.validate(); message != "" {
-		fail(w, 400, message)
-		return
-	}
-	var id int64
-	if r.Method == "PUT" {
-		id, ok = pathID(w, r)
-		if !ok {
-			return
-		}
-	}
-	ctx := r.Context()
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		args := []any{in.CategoryID, in.Name, in.Description, in.Ingredients, in.Price, in.Portion, in.Unit}
-		action := "dish.update"
-		if r.Method == "POST" {
-			action = "dish.create"
-			if err := tx.QueryRow(ctx, `INSERT INTO dish(category_id,name,description,ingredients,price,portion_value,portion_unit)
-                VALUES($1,$2,$3,$4,$5::text::numeric,$6::text::numeric,$7) RETURNING id`, args...).Scan(&id); err != nil {
-				return err
-			}
-		} else {
-			if err := tx.QueryRow(ctx, `UPDATE dish SET category_id=$1,name=$2,description=$3,ingredients=$4,price=$5::text::numeric,
-                portion_value=$6::text::numeric,portion_unit=$7 WHERE id=$8 RETURNING id`, append(args, id)...).Scan(&id); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, "DELETE FROM dish_alias WHERE dish_id=$1", id); err != nil {
-				return err
-			}
-		}
-		if len(in.Aliases) > 0 {
-			if _, err := tx.Exec(ctx, "INSERT INTO dish_alias SELECT $1,unnest($2::text[])", id, in.Aliases); err != nil {
-				return err
-			}
-		}
-		return event(r, tx, u.ID, action, "dish", id, nil)
-	})
-	if err != nil {
-		catalogError(w, err)
-		return
-	}
-	reply(w, 200, map[string]int64{"id": id})
 }
