@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,29 +11,43 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"review-breaker/backend/internal/application"
 )
 
 type server struct {
-	db     *pgxpool.Pool
-	photos string
-	secure bool
+	catalog    application.Catalog
+	quality    application.Quality
+	accounts   application.Accounts
+	reviews    application.Reviews
+	menu       application.MenuReader
+	management application.ManagementReader
+	reports    application.Reports
+	photos     application.PhotoReader
+	secure     bool
 }
 
-func New(db *pgxpool.Pool, photos string, secure bool) http.Handler {
-	s := server{db: db, photos: photos, secure: secure}
+type Readers interface {
+	application.MenuReader
+	application.ManagementReader
+	application.Reports
+	application.PhotoReader
+}
+
+func New(catalog application.Catalog, quality application.Quality, users application.Accounts, reviews application.Reviews, queries Readers, ping func(context.Context) error, secure bool) http.Handler {
+	s := server{catalog, quality, users, reviews, queries, queries, queries, queries, secure}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		if err := db.Ping(r.Context()); err != nil {
+		if err := ping(r.Context()); err != nil {
 			fail(w, 503, "База данных недоступна")
 			return
 		}
 		reply(w, 200, map[string]string{"status": "ok"})
 	})
 	s.catalogRoutes(mux)
+	s.managementRoutes(mux)
 	s.accountRoutes(mux)
 	s.reviewRoutes(mux)
 	mux.HandleFunc("GET /api/v1/admin/rating-analytics", s.ratingAnalytics)

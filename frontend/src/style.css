@@ -288,7 +288,15 @@ section { margin-top: 1.5rem; }
   z-index: -1;
 }
 .book-catalog { margin-top: 0; padding-top: 1.2rem; scroll-margin-top: .3rem; }
-.menu-filters { align-items: start; padding-bottom: 1rem; }
+.book-catalog:has(.menu-paper[aria-busy=true]) { min-height: 100dvh; }
+.menu-filters { --radius-control: 999px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr); align-items: start; padding-bottom: 1rem; }
+.menu-filters > :is(small, p) { grid-column: 1 / -1; color: var(--muted); }
+@media (max-width: 58rem) {
+  .menu-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 35rem) {
+  .menu-filters { grid-template-columns: minmax(0, 1fr); }
+}
 
 .menu-filters label { font-size: .8rem; font-weight: 600; }
 .menu-filters :is(input, select), .menu-pages button {
@@ -413,7 +421,6 @@ section { margin-top: 1.5rem; }
   .menu-spread::after { display: none; }
   .menu-leaf, .menu-leaf:nth-child(even) { grid-row: auto; grid-template-rows: auto; background: var(--paper); }
   .menu-filters { width: 100%; }
-  .menu-filters label { flex: 1 1 10rem; min-width: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -586,7 +593,11 @@ section { margin-top: 1.5rem; }
 .moderation-card h3 { margin: 0 0 .45rem; }
 .moderation-card > .review-body { margin-block: .7rem; }
 .moderation-card form { margin-block-start: .85rem; }
-.menu-filters .ingredient-search { display: grid; gap: .3rem; flex: 1 1 13rem; min-width: 0; font-size: .8rem; }
-.menu-filters .ingredient-search input { width: 100%; }
+.ingredient-search { display: grid; gap: .3rem; min-width: 0; font-size: .8rem; }
+.menu-filters .ingredient-search input { width: 100%; padding-right: 2.5rem; }
+.ingredient-search input + .icon { position: absolute; right: 1rem; top: 50%; translate: 0 -50%; pointer-events: none; }
+.ingredient-search input[aria-expanded=true] + .icon { transform: rotate(180deg); }
+.ingredient-search .select-options { width: 100%; max-height: min(16rem, 40dvh); }
+.ingredient-search .select-options li.is-active { outline: 1px solid var(--ink); outline-offset: -1px; }
 .ingredient-chips { width: 100%; gap: .4rem; }
-.ingredient-chips button { min-height: 2rem; padding: .3rem .7rem; font-size: .8rem; }
+.ingredient-chips button { overflow-wrap: anywhere; min-height: 2rem; padding: .3rem .7rem; font-size: .8rem; }

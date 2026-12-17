@@ -5,6 +5,9 @@ import { Select } from "../components/Select";
 import { rubles } from "../currency";
 import { Pagination } from "./Pagination";
 
+import { RecipeEditor, recipeInput, type Line } from "./Recipes";
+import { useLeaveWarning } from "./Management";
+
 const dishFields = {
   category_id: "Категория", name: "Название", description: "Описание", ingredients: "Состав",
   price: "Цена", portion: "Размер порции", unit: "Единица порции", aliases: "Другие названия",
@@ -13,7 +16,7 @@ const dishFields = {
 function dishForm(dish?: Dish) {
   return {
     category_id: String(dish?.category_id ?? ""), name: dish?.name ?? "", description: dish?.description ?? "",
-    ingredients: dish?.ingredients ?? "", price: dish?.price ?? "", portion: dish?.portion ?? "",
+    ingredients: dish?.ingredients ?? "", recipe: [] as Line[], price: dish?.price ?? "", portion: dish?.portion ?? "",
     unit: dish?.unit ?? "g", aliases: dish?.aliases.join("\n") ?? "",
   };
 }
@@ -34,7 +37,7 @@ function readDishCreation(storageKey: string): DishCreation | undefined {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key)) return;
     if (!draft || !editableDishFields.every(field => typeof draft[field] === "string")) return;
     if (id !== undefined && (!Number.isSafeInteger(id) || id < 1)) return;
-    return { key, draft, id };
+    return { key, draft:{...draft,recipe:draft.recipe??[]}, id };
   } catch { return undefined; }
 }
 
@@ -46,7 +49,7 @@ function persistDishCreation(storageKey: string, operation?: DishCreation, expec
   } catch { /* The active form still supports retries when storage is disabled. */ }
 }
 
-export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish: string }) {
+export function AdminMenu({ adminID, editorDish, revisionKey, openRecipe }: { adminID: number; editorDish: string; revisionKey: number; openRecipe: (id:number)=>void }) {
   const storageKey = "review-breaker:dish-create:" + adminID;
   const [restored] = useState(() => editorDish ? undefined : readDishCreation(storageKey));
   const [tab, setTab] = useState<MenuTab>("dishes");
@@ -74,8 +77,9 @@ export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const original = dishForm(dish);
-  const dirty = editableDishFields.some(field => draft[field] !== original[field]);
+  const dirty = !!draft.recipe.length || editableDishFields.some(field => draft[field] !== original[field]);
 
+  useLeaveWarning(dirty || !!uncertainCreate || !!photoName);
   function selectDish(next?: Dish) {
     const creationKey = uncertainCreate ?? pendingRead?.creationKey;
     if (creationKey) persistDishCreation(storageKey, undefined, creationKey);
@@ -139,7 +143,16 @@ export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish
       else setDishes(dishes);
     }).catch(e => { if (!c.signal.aborted) setError(message(e)); });
     return () => c.abort();
-  }, [page, revision, search, filterCategory, visibility]);
+  }, [page, revision, search, filterCategory, visibility, revisionKey]);
+
+  useEffect(() => {
+    if (!revisionKey || !dish || dirty || busy || pendingRead || photoName || conflicts.length) return;
+    const c = new AbortController();
+    api<Dish>("/admin/dishes/" + dish.id, { signal: c.signal })
+      .then(next => { if (!c.signal.aborted) selectDish(next); })
+      .catch(e => { if (!c.signal.aborted) setError(message(e)); });
+    return () => c.abort();
+  }, [revisionKey, dish?.id, dirty, busy, pendingRead, photoName, conflicts.length]);
 
   function reportDishError(error: unknown, show = setError) {
     if (dish && error instanceof APIError && error.code === "stale_version") setStale(true);
@@ -229,7 +242,7 @@ export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish
     const input = {
       version: dish?.version,
       category_id: Number(draft.category_id), name: draft.name, description: draft.description,
-      ingredients: draft.ingredients, price: draft.price.trim().replace(",", "."),
+      recipe: dish ? undefined : recipeInput(draft.recipe), price: draft.price.trim().replace(",", "."),
       portion: portion.replace(",", ".") || null, unit: portion ? draft.unit : null,
       aliases: draft.aliases.split("\n").map(alias => alias.trim()).filter(Boolean),
     };
@@ -367,7 +380,12 @@ export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish
           </fieldset>)}
         </div>}
         {!opening && pendingRead?.mode !== "open" && <form className="stack" onSubmit={saveDish}>
-          <DishFields draft={draft} categories={categories} disabled={fieldsLocked} editField={editField} />
+          <DishFields draft={draft} categories={categories} disabled={fieldsLocked} editField={editField}
+            recipe={dish ? <div className="stack">
+              <strong>Состав</strong><span>{draft.ingredients || "Ингредиенты не добавлены"}</span>
+              <div className="actions"><button type="button" disabled={fieldsLocked || dirty} onClick={() => openRecipe(dish.id)}>Открыть рецептуру</button>
+                {dirty && <small>Сначала сохраните изменения блюда.</small>}</div>
+            </div> : <RecipeEditor revision={revisionKey} lines={draft.recipe} disabled={fieldsLocked} change={recipe=>setDraft(old=>({...old,recipe}))} />} />
           <button className="admin-primary" disabled={busy || opening || !!pendingRead || stale || conflicts.length > 0 || (!uncertainCreate && !categories.length)}>{uncertainCreate ? "Проверить создание" : "Сохранить блюдо"}</button>
         </form>}
         {dish && <div className="admin-photo">
@@ -400,12 +418,13 @@ export function AdminMenu({ adminID, editorDish }: { adminID: number; editorDish
       </section>
     </div>
     {discardDraft && <ConfirmDialog title="Сбросить черновик?" text={uncertainCreate ? "Блюдо могло сохраниться. Проверьте список перед созданием новой записи." : "Несохранённые изменения в редакторе будут потеряны."} cancel={() => setDiscardDraft(undefined)} confirm={() => { setDiscardDraft(undefined); discardDraft(); }} />}
-    {confirmDelete && <ConfirmDialog title="Удалить блюдо?" text="Удалить можно только блюдо без отзывов."
+    {confirmDelete && <ConfirmDialog title="Удалить блюдо?" text="Удалить можно только блюдо без отзывов и проблем качества."
       cancel={() => setConfirmDelete(false)} confirm={deleteDish} />}
   </>;
 }
 
-function DishFields({ draft, categories, disabled, editField }: {
+function DishFields({ draft, categories, disabled, editField, recipe }: {
+  recipe?: React.ReactNode;
   draft: ReturnType<typeof dishForm>;
   categories: Category[];
   disabled: boolean;
@@ -418,7 +437,7 @@ function DishFields({ draft, categories, disabled, editField }: {
       <label>Название<input name="name" value={draft.name} disabled={disabled} onChange={e => editField("name", e.target.value)} maxLength={120} required /></label>
     </div>
     <label>Описание<textarea name="description" rows={3} value={draft.description} disabled={disabled} onChange={e => editField("description", e.target.value)} /></label>
-    <label>Состав (через запятую)<textarea name="ingredients" rows={2} value={draft.ingredients} disabled={disabled} onChange={e => editField("ingredients", e.target.value)} /></label>
+    {recipe}
     <div className="admin-field-row">
       <label>Цена, ₽<input name="price" inputMode="decimal" value={draft.price} disabled={disabled} onChange={e => editField("price", e.target.value)} required /></label>
       <label>Размер порции<input name="portion" inputMode="decimal" value={draft.portion} disabled={disabled} onChange={e => editField("portion", e.target.value)} /></label>
@@ -453,6 +472,8 @@ function CategoryEditor({ categories, setCategories, error, setError, notice, bu
   const [needsChoice, setNeedsChoice] = useState(false);
   const [discardDraft, setDiscardDraft] = useState<() => void>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useLeaveWarning(name !== (category?.name ?? ""));
 
   function select(next?: Category) {
     setCategory(next);

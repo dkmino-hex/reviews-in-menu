@@ -16,8 +16,8 @@ input:not([type="radio"]):not([type="range"]):not([type="file"]), textarea { bor
 input, textarea { min-width: 0; }
 input[type="file"]::file-selector-button { font: inherit; margin-inline-end: .6rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--paper-tint); color: var(--ink); cursor: pointer; }
 .field-label { display: grid; gap: .3rem; min-width: 0; font-size: .9rem; font-weight: 550; }
-.menu-filters .field-label { flex: 1 1 12rem; max-width: 20rem; font-size: .8rem; }
-.menu-filters label { flex: 1 1 12rem; max-width: 24rem; }
+.menu-filters .field-label { font-size: .8rem; }
+.menu-filters label { min-width: 0; }
 .menu-category a { color: inherit; text-decoration: none; text-underline-offset: .2em; }
 .menu-category a:hover { text-decoration: underline; }
 a.menu-photo { color: var(--muted); text-decoration: none; }
@@ -36,8 +36,6 @@ a.menu-photo { color: var(--muted); text-decoration: none; }
 .select-options li[aria-disabled="true"] { opacity: .45; cursor: default; }
 .select-options .select-option-mark { color: #9a3907; flex: none; }
 .select-option-label { overflow-wrap: anywhere; }
-.ingredient-empty:not(:empty) { padding: .6rem .8rem; color: var(--muted); }
-.ingredient-empty:empty { padding: 0; border: 0; box-shadow: none; pointer-events: none; }
 .paper-dialog { width: min(30rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 1px solid var(--line); border-radius: 1.4rem; background: var(--paper); color: var(--ink); box-shadow: 0 16px 60px #2b1a0729; }
 .paper-dialog::backdrop { background: #2b1a074d; }
 .dialog-content { padding: clamp(1rem, 4vw, 1.5rem); }
@@ -95,7 +93,6 @@ a.menu-photo { color: var(--muted); text-decoration: none; }
 .review-votes button:disabled { opacity: .7; }
 .review-votes .icon { width: 1rem; height: 1rem; }
 @media (max-width: 36rem) {
-  .menu-filters .field-label, .menu-filters label { max-width: none; }
   .review-votes > span { width: 100%; margin-bottom: .15rem; }
   .analytics-plot { grid-auto-columns: 3.5rem; }
   .paper-scrollbar::-webkit-slider-thumb { width: 2.5rem; }

@@ -18,6 +18,7 @@ export type Dish = DishInput & {
   rating_count: number;
   review_excerpt: string | null;
   opinions: OpinionSummary;
+  allergens: string[];
   my_review_state?: "pending" | "published" | "hidden" | "removed";
 };
 export type User = { id: number; login: string; name: string; role: "visitor" | "admin" };

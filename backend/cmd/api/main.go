@@ -10,7 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"review-breaker/backend/internal/accounts"
+	"review-breaker/backend/internal/adapters/credentials"
+	"review-breaker/backend/internal/adapters/files"
+	"review-breaker/backend/internal/adapters/postgres"
+	"review-breaker/backend/internal/application"
 	"review-breaker/backend/internal/httpapi"
 	"review-breaker/backend/migrations"
 
@@ -31,13 +34,16 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	store := postgres.New(db)
+	users := application.Accounts{AccountsStore: store, Passwords: credentials.Passwords{}}
+	reviews := application.Reviews{ReviewReader: store, ReviewWriter: store}
 
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "migrate":
 			return migrations.Run(ctx, db)
 		case "create-admin":
-			return accounts.CreateAdmin(ctx, db, os.Getenv("ADMIN_LOGIN"), os.Getenv("ADMIN_NAME"), os.Getenv("ADMIN_PASSWORD"))
+			return users.Create(ctx, os.Getenv("ADMIN_LOGIN"), os.Getenv("ADMIN_NAME"), os.Getenv("ADMIN_PASSWORD"), "admin")
 		default:
 			return errors.New("use migrate or create-admin")
 		}
@@ -60,7 +66,7 @@ func run() error {
 	}
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(db, photos, os.Getenv("COOKIE_SECURE") != "false"),
+		Handler:           httpapi.New(application.Catalog{Store: store, Files: files.Directory(photos)}, application.Quality{Store: store}, users, reviews, store, db.Ping, os.Getenv("COOKIE_SECURE") != "false"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       20 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -68,7 +74,7 @@ func run() error {
 		MaxHeaderBytes:    32 << 10,
 	}
 	serverErrors := make(chan error, 1)
-	go cleanReviewArchive(ctx, db)
+	go cleanReviewArchive(ctx, reviews)
 	go func() {
 		log.Printf("API listening on %s", addr)
 		serverErrors <- server.ListenAndServe()
@@ -86,12 +92,12 @@ func run() error {
 	}
 }
 
-func cleanReviewArchive(ctx context.Context, db *pgxpool.Pool) {
+func cleanReviewArchive(ctx context.Context, reviews application.Reviews) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		query, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := httpapi.CleanReviewArchive(query, db)
+		err := reviews.CleanReviewArchive(query)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			log.Printf("review archive cleanup: %v", err)

@@ -4,7 +4,7 @@ import { DishReviews } from "./Reviews";
 import { ReviewForm } from "./ReviewForm";
 import { reviewDraftKey } from "./reviewDrafts";
 import { Opinions } from "./Opinions";
-import { IngredientSearch } from "../components/IngredientSearch";
+import { IngredientSearch, type Option } from "../components/IngredientSearch";
 import { Select } from "../components/Select";
 
 import { rubles } from "../currency";
@@ -30,8 +30,10 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const category = selectedCategory;
   const [query, setQuery] = useState("");
-  const [ingredients, setIngredients] = useState<string[]>([]);
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [ingredients, setIngredients] = useState<Option[]>([]);
+  const [excluded, setExcluded] = useState<number[]>([]);
+  const [allergens, setAllergens] = useState<Option[]>([]);
+  const [avoid, setAvoid] = useState<number[]>([]);
   const [ingredientError, setIngredientError] = useState("");
   const [position, setPosition] = useState({ category, spread: 0 });
   const spread = position.category === category ? position.spread : 0;
@@ -49,7 +51,9 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
     const controller = new AbortController();
     api<Category[]>("/categories", { signal: controller.signal })
       .then(setCategories).catch(e => { if (!controller.signal.aborted) setError(message(e)); });
-    api<string[]>("/ingredients", {signal:controller.signal}).then(setIngredients)
+    api<Option[]>("/allergens", {signal:controller.signal}).then(setAllergens)
+      .catch(e => { if (!controller.signal.aborted) setIngredientError(message(e)); });
+    api<Option[]>("/ingredients", {signal:controller.signal}).then(setIngredients)
       .catch(e => { if (!controller.signal.aborted) setIngredientError(message(e)); });
     return () => controller.abort();
   }, []);
@@ -60,12 +64,13 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
     setError("");
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ page: String(page), q: query, category });
-      for (const ingredient of excluded) params.append("exclude", ingredient);
+      for (const allergen of avoid) params.append("exclude_allergen_id", String(allergen));
+      for (const ingredient of excluded) params.append("exclude_ingredient_id", String(ingredient));
       api<Page<Dish>>("/dishes?" + params, { signal: controller.signal }).then(setResult)
         .catch(e => { if (!controller.signal.aborted) setError(message(e)); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [category, query, page, excluded]);
+  }, [category, query, page, excluded, avoid]);
 
   function openBook() {
     catalog.current?.focus({ preventScroll: true });
@@ -99,13 +104,11 @@ export function Menu({ selectedCategory = "" }: { selectedCategory?: string }) {
         <label>Название блюда<input type="search" placeholder="Найти блюдо" maxLength={120} value={query} onChange={e => { setQuery(e.target.value); setSpread(0); }} /></label>
         <div className="field-label">Категория<Select label="Категория меню" value={category} onChange={value => { location.hash = value ? `#/?category=${value}` : "#/"; }}
           options={[{ value: "", label: "Все категории" }, ...categories.map(c => ({ value: String(c.id), label: c.name }))]} /></div>
-        {ingredients.length > excluded.length && excluded.length < 20 && <IngredientSearch
-          options={ingredients.filter(item => !excluded.includes(item))}
-          onSelect={item => { setExcluded(items => [...items, item]); setSpread(0); }} />}
-        {excluded.length === 20 && <small role="status">Можно исключить до 20 ингредиентов</small>}
-        {excluded.length > 0 && <div className="actions ingredient-chips" aria-label="Исключённые ингредиенты">
-          {excluded.map(item => <button type="button" key={item} aria-label={"Вернуть ингредиент "+item} onClick={() => {setExcluded(items => items.filter(value => value !== item));setSpread(0);}}>{item} ×</button>)}
-        </div>}
+        {ingredients.length > 0 && <IngredientSearch label="Исключить ингредиенты" placeholder="Например, оливки"
+          options={ingredients} selected={excluded} onChange={ids => { setExcluded(ids); setSpread(0); }} />}
+        {allergens.length > 0 && <IngredientSearch label="Исключить заявленные аллергены" placeholder="Найти аллерген"
+          options={allergens} selected={avoid} onChange={ids => { setAvoid(ids); setSpread(0); }} />}
+        {allergens.length > 0 && <small>Фильтр учитывает только отмеченные рестораном аллергены. Уточните состав у персонала.</small>}
         {ingredientError && <p role="alert">{ingredientError}</p>}
       </div>
       <div className="menu-paper" aria-busy={!result && !error}>
@@ -162,6 +165,7 @@ export function DishPage({ id, user }: { id: string; user: User | null | undefin
       {dish.photo && <img className="dish-photo" src={dish.photo} alt={dish.name} />}
       <p>{dish.description}</p>
       {dish.ingredients && <p><strong>Состав</strong> {dish.ingredients}</p>}
+      {dish.allergens.length>0 && <p><strong>Заявленные аллергены</strong> {dish.allergens.join(", ")}</p>}
       <p>{dish.price} ₽ {dish.portion && ` · ${dish.portion} ${dish.unit === "g" ? "г" : "мл"}`}</p>
       <DishFeedback dish={dish} />
       {user?.role === "visitor" && <section>

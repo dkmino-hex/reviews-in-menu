@@ -1,29 +1,19 @@
 package httpapi
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"review-breaker/backend/internal/accounts"
+	"review-breaker/backend/internal/application"
+	"review-breaker/backend/internal/domain"
 )
 
 const sessionCookie = "reviews_session"
-const sessionLife = 24 * time.Hour
 
-type user struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
-	Name  string `json:"name"`
-	Role  string `json:"role"`
-}
+type user = application.User
 
 func (s server) accountRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/auth/register", s.register)
@@ -56,10 +46,8 @@ func (s server) require(w http.ResponseWriter, r *http.Request, admin bool) (use
 		fail(w, 401, "Войдите в аккаунт")
 		return u, false
 	}
-	err := s.db.QueryRow(r.Context(), `SELECT u.id,u.login,u.display_name,u.role
-        FROM app_session s JOIN app_user u ON u.id=s.user_id
-        WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT u.blocked`, hash).Scan(&u.ID, &u.Login, &u.Name, &u.Role)
-	if errors.Is(err, pgx.ErrNoRows) {
+	u, err := s.accounts.Session(r.Context(), hash)
+	if errors.Is(err, application.ErrMissing) {
 		fail(w, 401, "Сеанс завершён")
 		return u, false
 	}
@@ -79,14 +67,13 @@ func (s server) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	in.Login, in.Name = accounts.Login(in.Login), clean(in.Name)
-	if !accounts.Valid(in.Login, in.Name, in.Password) {
-		fail(w, 400, "Логин: 3–64 латинских букв, цифр или подчёркиваний. Имя: до 80 символов. Пароль: от 8 символов, до 128 байт.")
+	err := s.accounts.Create(r.Context(), in.Login, in.Name, in.Password, "visitor")
+	var invalid domain.Invalid
+	if errors.As(err, &invalid) {
+		fail(w, 400, string(invalid))
 		return
 	}
-	_, err := s.db.Exec(r.Context(), "INSERT INTO app_user (login,display_name,password_hash,role) VALUES ($1,$2,$3,'visitor')", in.Login, in.Name, accounts.Hash(in.Password))
-	var pgerr *pgconn.PgError
-	if errors.As(err, &pgerr) && pgerr.Code == "23505" {
+	if errors.Is(err, application.ErrDuplicate) {
 		fail(w, 409, "Логин уже занят")
 		return
 	}
@@ -106,37 +93,17 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "Неверный логин или пароль")
 		return
 	}
-	var u user
-	var hash []byte
-	var blocked bool
-	ctx := r.Context()
-	err := s.db.QueryRow(ctx, "SELECT id,login,display_name,role,password_hash,blocked FROM app_user WHERE login=$1", accounts.Login(in.Login)).
-		Scan(&u.ID, &u.Login, &u.Name, &u.Role, &hash, &blocked)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		internal(w, err)
-		return
-	}
-	if !accounts.Verify(in.Password, hash) {
+	u, token, err := s.accounts.Login(r.Context(), in.Login, in.Password, sessionHash(r))
+	if errors.Is(err, application.ErrPassword) {
 		fail(w, 401, "Неверный логин или пароль")
 		return
 	}
-	if blocked {
+	if errors.Is(err, application.ErrBlocked) {
 		fail(w, 403, "Аккаунт заблокирован")
 		return
 	}
-	token, digest := newSessionToken()
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var id int64
-		if err := tx.QueryRow(ctx, "SELECT id FROM app_user WHERE id=$1 AND password_hash=$2 AND NOT blocked FOR UPDATE", u.ID, hash).Scan(&id); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE user_id=$1 AND expires_at<=now() OR token_hash=$2", u.ID, sessionHash(r)); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, "INSERT INTO app_session VALUES ($1,$2,$3)", digest[:], u.ID, time.Now().Add(sessionLife))
-		return err
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
+
+	if errors.Is(err, application.ErrMissing) {
 		fail(w, 401, "Неверный логин или пароль")
 		return
 	}
@@ -144,20 +111,13 @@ func (s server) login(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	s.cookie(w, token, int(sessionLife.Seconds()))
+	s.cookie(w, token, int(application.SessionLife.Seconds()))
 	reply(w, 200, u)
-}
-
-func newSessionToken() (string, [32]byte) {
-	secret := make([]byte, 32)
-	rand.Read(secret)
-	token := base64.RawURLEncoding.EncodeToString(secret)
-	return token, sha256.Sum256([]byte(token))
 }
 
 func (s server) logout(w http.ResponseWriter, r *http.Request) {
 	if hash := sessionHash(r); hash != nil {
-		if _, err := s.db.Exec(r.Context(), "DELETE FROM app_session WHERE token_hash=$1", hash); err != nil {
+		if err := s.accounts.Logout(r.Context(), hash); err != nil {
 			internal(w, err)
 			return
 		}
@@ -172,62 +132,26 @@ func (s server) me(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var errPassword = errors.New("incorrect password")
-
 func (s server) profile(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.require(w, r, false)
 	if !ok {
 		return
 	}
-	var in struct {
-		Name            string
-		CurrentPassword string
-		NewPassword     string
-	}
+	var in application.Profile
 	if !decode(w, r, &in) {
 		return
 	}
 	in.Name = clean(in.Name)
-	if !accounts.ValidName(in.Name) || (in.NewPassword != "" && (!accounts.ValidPassword(in.NewPassword) || len(in.CurrentPassword) > 128)) {
+	if !domain.ValidName(in.Name) || (in.NewPassword != "" && (!domain.ValidPassword(in.NewPassword) || len(in.CurrentPassword) > 128)) {
 		fail(w, 400, "Проверьте имя и длину пароля")
 		return
 	}
-	ctx := r.Context()
-	var token string
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var hash []byte
-		if err := tx.QueryRow(ctx, "SELECT password_hash FROM app_user WHERE id=$1 AND NOT blocked FOR UPDATE", u.ID).Scan(&hash); err != nil {
-			return err
-		}
-		var active bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM app_session WHERE token_hash=$1 AND user_id=$2 AND expires_at>now())", sessionHash(r), u.ID).Scan(&active); err != nil {
-			return err
-		}
-		if !active {
-			return pgx.ErrNoRows
-		}
-		if in.NewPassword != "" {
-			if !accounts.Verify(in.CurrentPassword, hash) {
-				return errPassword
-			}
-			hash = accounts.Hash(in.NewPassword)
-			if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE user_id=$1", u.ID); err != nil {
-				return err
-			}
-			var digest [32]byte
-			token, digest = newSessionToken()
-			if _, err := tx.Exec(ctx, "INSERT INTO app_session VALUES($1,$2,$3)", digest[:], u.ID, time.Now().Add(sessionLife)); err != nil {
-				return err
-			}
-		}
-		_, err := tx.Exec(ctx, "UPDATE app_user SET display_name=$2,password_hash=$3 WHERE id=$1", u.ID, in.Name, hash)
-		return err
-	})
-	if errors.Is(err, errPassword) {
+	token, err := s.accounts.Update(r.Context(), u.ID, sessionHash(r), in)
+	if errors.Is(err, application.ErrPassword) {
 		fail(w, 400, "Неверный текущий пароль")
 		return
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, application.ErrMissing) {
 		fail(w, 401, "Сеанс завершён")
 		return
 	}
@@ -236,7 +160,7 @@ func (s server) profile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if token != "" {
-		s.cookie(w, token, int(sessionLife.Seconds()))
+		s.cookie(w, token, int(application.SessionLife.Seconds()))
 	}
 	w.WriteHeader(204)
 }
@@ -245,11 +169,7 @@ func (s server) visitors(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.require(w, r, true); !ok {
 		return
 	}
-	type visitor struct {
-		user
-		Blocked bool `json:"blocked"`
-		Version int  `json:"version"`
-	}
+
 	page, ok := pageNumber(w, r)
 	if !ok {
 		return
@@ -260,26 +180,12 @@ func (s server) visitors(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Неверный фильтр посетителей")
 		return
 	}
-	rows, err := s.db.Query(r.Context(), "SELECT id,login,display_name,role,blocked,version FROM app_user WHERE role='visitor' AND ($2='' OR blocked=($2='blocked')) AND ($3='' OR strpos(lower(login),lower($3))>0 OR strpos(lower(display_name),lower($3))>0) ORDER BY id DESC LIMIT 21 OFFSET $1", (page-1)*20, status, q)
-	if err != nil {
-		internal(w, err)
-		return
-	}
-	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (visitor, error) {
-		var v visitor
-		err := row.Scan(&v.ID, &v.Login, &v.Name, &v.Role, &v.Blocked, &v.Version)
-		return v, err
-	})
+	result, err := s.accounts.Visitors(r.Context(), page, status, q)
 	if err != nil {
 		internal(w, err)
 		return
 	}
 	pageReply(w, result)
-}
-
-type visitorState struct {
-	Blocked bool `json:"blocked"`
-	Version int  `json:"version"`
 }
 
 func (s server) block(w http.ResponseWriter, r *http.Request) {
@@ -291,11 +197,7 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct {
-		Blocked *bool
-		Reason  string
-		Version int
-	}
+	var in application.BlockInput
 	if !decode(w, r, &in) {
 		return
 	}
@@ -304,35 +206,12 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Укажите состояние и причину")
 		return
 	}
-	ctx := r.Context()
-	var current visitorState
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, "SELECT blocked,version FROM app_user WHERE id=$1 AND role='visitor' FOR UPDATE", id).Scan(&current.Blocked, &current.Version); err != nil {
-			return err
-		}
-		if current.Version != in.Version {
-			return errStale
-		}
-		if current.Blocked == *in.Blocked {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, "UPDATE app_user SET blocked=$2,version=version+1 WHERE id=$1", id, *in.Blocked); err != nil {
-			return err
-		}
-		action := "visitor.unblock"
-		if *in.Blocked {
-			action = "visitor.block"
-			if _, err := tx.Exec(ctx, "DELETE FROM app_session WHERE user_id=$1", id); err != nil {
-				return err
-			}
-		}
-		return event(r, tx, u.ID, action, "visitor", id, map[string]string{"reason": in.Reason, "blocked": map[bool]string{true: "Активен → Заблокирован", false: "Заблокирован → Активен"}[*in.Blocked]})
-	})
-	if errors.Is(err, errStale) {
+	current, err := s.accounts.Block(r.Context(), u.ID, id, in)
+	if errors.Is(err, application.ErrStale) {
 		reply(w, 409, map[string]any{"error": "Статус изменил другой администратор.", "code": "stale_version", "visitor": current})
 		return
 	}
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, application.ErrMissing) {
 		fail(w, 404, "Посетитель не найден")
 		return
 	}
@@ -341,24 +220,6 @@ func (s server) block(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
-}
-
-func event(r *http.Request, tx pgx.Tx, actor int64, action, kind string, id int64, details map[string]string) error {
-	if details == nil {
-		details = map[string]string{}
-	}
-	return namedEvent(r, tx, actor, action, kind, id, "", details, nil)
-}
-
-func namedEvent(r *http.Request, tx pgx.Tx, actor int64, action, kind string, id int64, name string, details map[string]string, changes map[string]auditChange) error {
-	_, err := tx.Exec(r.Context(), `INSERT INTO audit_event(actor_id,action,entity_type,entity_id,details,actor_name,entity_name,field_changes)
-        SELECT u.id,$2,$3,$4,$5,u.display_name,coalesce(nullif($6,''),
-          CASE $3
-            WHEN 'visitor' THEN (SELECT display_name FROM app_user WHERE id=$4)
-            WHEN 'review' THEN (SELECT d.name FROM review r JOIN dish d ON d.id=r.dish_id WHERE r.id=$4)
-          END),$7
-        FROM app_user u WHERE u.id=$1`, actor, action, kind, id, details, name, changes)
-	return err
 }
 
 func (s server) audit(w http.ResponseWriter, r *http.Request) {
@@ -378,15 +239,7 @@ func (s server) audit(w http.ResponseWriter, r *http.Request) {
 		}
 		since = &parsed
 	}
-	rows, err := s.db.Query(r.Context(), `SELECT jsonb_build_object('id',id,'actor_id',actor_id,'action',action,
-        'entity_type',entity_type,'entity_id',entity_id,'details',details,'created_at',created_at,
-        'actor_name',actor_name,'entity_name',entity_name,'field_changes',field_changes)
-        FROM audit_event WHERE ($2='' OR entity_type=$2) AND ($3::date IS NULL OR created_at >= ($3::date::timestamp AT TIME ZONE 'Europe/Moscow')) ORDER BY id DESC LIMIT 21 OFFSET $1`, (page-1)*20, r.URL.Query().Get("entity"), since)
-	if err != nil {
-		internal(w, err)
-		return
-	}
-	result, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
+	result, err := s.accounts.AuditLog(r.Context(), page, r.URL.Query().Get("entity"), since)
 	if err != nil {
 		internal(w, err)
 		return
