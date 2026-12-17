@@ -4,12 +4,18 @@ import { api, APIError, message, type User } from "./api/client";
 import { Auth, Profile, SessionDialog } from "./pages/Account";
 import { Admin } from "./pages/Admin";
 import { DishPage, Menu } from "./pages/Menu";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Icon } from "./components/Icon";
 import "@fontsource-variable/cormorant-garamond";
 import "@fontsource-variable/geist";
 import "./style.css";
 import "./branding.css";
 import "./design-system.css";
+import "./pages/management.css";
+
+function hasDrafts() {
+  return !window.dispatchEvent(new Event("reviews-check-drafts", { cancelable: true }));
+}
 
 function App() {
   const [route, setRoute] = useState(location.hash.slice(1));
@@ -20,9 +26,21 @@ function App() {
   const sessionRequest = useRef<AbortController | null>(null);
   const channel = useRef<BroadcastChannel | null>(null);
 
+  const [leaving, setLeaving] = useState<"navigate" | "logout">();
   useEffect(() => {
-    const update = () => setRoute(location.hash.slice(1));
+    function update() {
+      const next = location.hash.slice(1);
+      if (next !== route && lastUser.current && hasDrafts()) setLeaving("navigate");
+      else {
+        setLeaving(undefined);
+        setRoute(next);
+      }
+    }
     window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, [route]);
+
+  useEffect(() => {
     function checkSession() {
       sessionRequest.current?.abort();
       const controller = new AbortController();
@@ -51,7 +69,6 @@ function App() {
     }
     window.addEventListener("reviews-session-check", checkSession);
     return () => {
-      window.removeEventListener("hashchange", update);
       window.removeEventListener("reviews-session-check", checkSession);
       sessionRequest.current?.abort();
       channel.current?.close();
@@ -104,7 +121,7 @@ function App() {
           <a href="#/profile" className="nav-pill" aria-current={profile ? "page" : undefined}><Icon name="user" />Профиль</a>
           {user.role === "admin" &&
             <a href="#/admin" className="nav-pill" aria-current={admin ? "page" : undefined}><Icon name="settings" />Кабинет</a>}
-          <button className="nav-pill" onClick={logout}><Icon name="logout" />Выйти</button>
+          <button className="nav-pill" onClick={() => hasDrafts() ? setLeaving("logout") : void logout()}><Icon name="logout" />Выйти</button>
         </>}
         {user === undefined && <span className="nav-pill" role="status">Проверяем сеанс…</span>}
         {user === null && <>
@@ -119,6 +136,16 @@ function App() {
       {error && <p role="alert">{error}</p>}
       {renderPage()}
     </main>
+    {leaving && <ConfirmDialog title="Сбросить черновики?" text="Несохранённые изменения в кабинете будут потеряны."
+      cancel={() => {
+        if (leaving === "navigate") history.replaceState(history.state, "", "#" + route);
+        setLeaving(undefined);
+      }}
+      confirm={() => {
+        setLeaving(undefined);
+        if (leaving === "logout") void logout();
+        else setRoute(location.hash.slice(1));
+      }} />}
     {expired && user && <SessionDialog key={user.id} user={user} onLogin={updateUser} onLeave={() => { updateUser(null); location.hash = "#/login"; }} />}
   </>;
 }

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef } from "react";
+import { useLayoutEffect, useId, useRef } from "react";
 
 export function ConfirmDialog({ title, text, confirm, cancel }: { title: string; text: string; confirm: () => void; cancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { const element = dialog.current!; element.showModal(); return () => element.close(); }, []);
+  useLayoutEffect(() => { const element = dialog.current!; element.showModal(); return () => element.close(); }, []);
   return <dialog className="paper-dialog" ref={dialog} aria-labelledby={id} aria-describedby={`${id}-text`}
     onCancel={e => { e.preventDefault(); cancel(); }} onClick={e => { if (e.target === dialog.current) cancel(); }}>
     <div className="dialog-content">
