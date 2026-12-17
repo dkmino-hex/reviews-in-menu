@@ -5,8 +5,12 @@ import { Select } from "../components/Select";
 import { rubles } from "../currency";
 import { Pagination, usePagedList } from "./Pagination";
 
-const auditFields: Record<string,string> = {name:"Название",price:"Цена",category_id:"Категория",description:"Описание",ingredients:"Состав",portion_value:"Порция",portion_unit:"Единица",visible:"В меню",image_key:"Фото",aliases:"Другие названия",blocked:"Доступ",reason:"Причина",status:"Статус"};
+const auditFields: Record<string,string> = {
+  completed_at:"Дата выполнения", completed_by:"Администратор", ever_resolved:"Решалась ранее", recipe:"Рецептура", allergens:"Аллергены", unit:"Единица", dish_id:"Блюдо", issue_id:"Проблема",
+  reviews:"Отзывы", deadline:"Срок", result:"Результат", priority:"Приоритет", resolved_at:"Дата решения", created_at:"Дата создания",
+  name:"Название",price:"Цена",category_id:"Категория",description:"Описание",ingredients:"Состав",portion_value:"Порция",portion_unit:"Единица",visible:"В меню",image_key:"Фото",aliases:"Другие названия",blocked:"Доступ",reason:"Причина",status:"Статус"};
 const auditActions: Record<string, string> = {
+  "dish.recipe": "Изменена рецептура",
   approve: "Отзыв одобрен", reject: "Отзыв отклонён", "dish.delete": "Удалено блюдо", "category.delete": "Удалена категория", "dish.visibility": "Изменена видимость блюда",
   "category.create": "Создана категория", "category.update": "Изменена категория",
   "dish.create": "Добавлено блюдо", "dish.update": "Изменено блюдо",
@@ -14,7 +18,16 @@ const auditActions: Record<string, string> = {
   "visitor.block": "Посетитель заблокирован", "visitor.unblock": "Посетитель разблокирован",
   hide: "Отзыв скрыт", restore: "Отзыв восстановлен", remove: "Отзыв удалён",
 };
-const auditEntities: Record<string, string> = { dish: "Блюдо", category: "Категория", visitor: "Посетитель", review: "Отзыв" };
+const auditEntities: Record<string, string> = {
+  dish: "Блюдо", category: "Категория", visitor: "Посетитель", review: "Отзыв",
+  ingredient: "Ингредиент", ingredient_category: "Категория продуктов", allergen: "Аллерген",
+  quality_issue: "Проблема", quality_category: "Категория проблем", quality_action: "Мероприятие",
+};
+for (const [key,label] of Object.entries(auditEntities)) {
+  auditActions[key+".create"] ??= label + " · создание";
+  auditActions[key+".update"] ??= label + " · изменение";
+  auditActions[key+".delete"] ??= label + " · удаление";
+}
 
 export function AdminRecords({ visitors }: { visitors: boolean }) {
   const [entity, setEntity] = useState("");
@@ -111,11 +124,14 @@ const auditDate = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "long", timeStyle: "short", timeZone: "Europe/Moscow",
 });
 const reviewStatuses: Record<string, string> = {
+  new:"Новая", in_progress:"В работе", resolved:"Решена", planned:"Запланировано", done:"Выполнено",
   pending: "На проверке", published: "Опубликован", hidden: "Скрыт", removed: "Удалён",
 };
 
 function auditValue(field: string, value: string) {
   if (!value) return "—";
+  if (field === "priority") return ({high:"Высокий",medium:"Средний",low:"Низкий"} as Record<string,string>)[value] ?? value;
+  if (field === "unit") return ({g:"г",ml:"мл",pcs:"шт."} as Record<string,string>)[value] ?? value;
   if (field === "price" && Number.isFinite(Number(value))) return rubles.format(Number(value));
   if (field === "visible" && (value === "true" || value === "false")) return value === "true" ? "В меню" : "Снято с меню";
   if (field === "category_id") return "Категория №" + value;

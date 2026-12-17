@@ -43,6 +43,7 @@ export type ManagedReview = Review & {
   dish_id: number;
   dish_name: string;
   dish_visible: boolean;
+  content_version: number;
   publication_state: "pending" | "published" | "hidden" | "archived" | "removed";
   resubmitted: boolean;
   submitted_at: string;

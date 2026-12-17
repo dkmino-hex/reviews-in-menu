@@ -10,18 +10,20 @@ import (
 )
 
 func (s server) managementRoutes(m *http.ServeMux) {
-	for _, key := range []string{"recipes", "ingredients"} {
+	for _, key := range []string{"recipes", "quality", "quality-issues", "quality-actions", "ingredients"} {
 		m.HandleFunc("GET /api/v1/admin/"+key, s.list(key))
 	}
-	for _, key := range []string{"ingredients", "ingredient-categories", "allergens"} {
+	for _, key := range []string{"quality-issues", "quality-actions", "ingredients", "ingredient-categories", "quality-categories", "allergens"} {
 		m.HandleFunc("GET /api/v1/admin/"+key+"/{id}", s.list(key))
 	}
 	m.HandleFunc("GET /api/v1/admin/dishes/{id}/recipe", s.list("recipe"))
 	m.HandleFunc("PUT /api/v1/admin/dishes/{id}/recipe", write(s, s.catalog.Recipe, func(in *application.RecipeInput) *int { return &in.Version }))
 	routes := map[string]http.HandlerFunc{
-		"ingredients": write(s, s.catalog.Ingredient, func(in *application.IngredientInput) *int { return &in.Version }),
+		"quality-actions": write(s, s.quality.Action, func(in *application.ActionInput) *int { return &in.Version }),
+		"quality-issues":  write(s, s.quality.Issue, func(in *application.IssueInput) *int { return &in.Version }),
+		"ingredients":     write(s, s.catalog.Ingredient, func(in *application.IngredientInput) *int { return &in.Version }),
 	}
-	for path, table := range map[string]string{"ingredient-categories": "ingredient_category", "allergens": "allergen"} {
+	for path, table := range map[string]string{"ingredient-categories": "ingredient_category", "quality-categories": "quality_category", "allergens": "allergen"} {
 		routes[path] = write(s, func(ctx context.Context, actor, id int64, in application.DirectoryInput, remove bool) (int64, error) {
 			return s.catalog.Directory(ctx, actor, table, id, in, remove)
 		}, func(in *application.DirectoryInput) *int { return &in.Version })

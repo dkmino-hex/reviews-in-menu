@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Recipes } from "./Recipes";
+import { Quality } from "./Quality";
 import { AdminMenu } from "./AdminMenu";
 import { AdminRecords } from "./AdminRecords";
 import { RatingAnalytics } from "./RatingAnalytics";
@@ -9,6 +10,7 @@ const sections = {
   menu: "Меню",
   recipes: "Рецептуры",
   reviews: "Отзывы",
+  quality: "Контроль качества",
   analytics: "Аналитика",
   visitors: "Посетители",
   audit: "Журнал",
@@ -16,7 +18,7 @@ const sections = {
 
 export function Admin({ adminID, editorDish = "" }: { adminID: number; editorDish?: string }) {
   const [section, setSection] = useState<keyof typeof sections>("menu");
-  const [visited, visit] = useState({ recipes: false });
+  const [visited, visit] = useState({ recipes: false, quality: false });
   const [recipeDish, setRecipeDish] = useState(0);
   const [revision, refresh] = useState(0);
   return (
@@ -36,7 +38,7 @@ export function Admin({ adminID, editorDish = "" }: { adminID: number; editorDis
             aria-controls="admin-paper"
             onClick={() => {
               setSection(key);
-              if (key === "recipes") visit((v) => ({ ...v, [key]: true }));
+              if (key === "recipes" || key === "quality") visit((v) => ({ ...v, [key]: true }));
               if (key !== "recipes") setRecipeDish(0);
             }}
           >
@@ -60,6 +62,11 @@ export function Admin({ adminID, editorDish = "" }: { adminID: number; editorDis
         {visited.recipes && (
           <div hidden={section !== "recipes"}>
             <Recipes active={section === "recipes"} initialDish={recipeDish} changed={() => refresh((n) => n + 1)} />
+          </div>
+        )}
+        {visited.quality && (
+          <div hidden={section !== "quality"}>
+            <Quality active={section === "quality"} />
           </div>
         )}
         {section === "reviews" && <ReviewManagement admin />}
