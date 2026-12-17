@@ -46,32 +46,85 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
-  "/dishes":
+  /dishes:
     get:
       summary: Найти блюда
-      operationId: "listDishes"
-      parameters: [{"name":"q","in":"query","required":false,"schema":{"type":"string"}},{"name":"category","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1}},{"name":"exclude","in":"query","schema":{"type":"array","maxItems":20,"items":{"type":"string"}}}]
+      operationId: listDishes
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: exclude
+          in: query
+          schema:
+            type: array
+            maxItems: 20
+            items:
+              type: string
+          deprecated: true
+        - name: exclude_allergen
+          in: query
+          schema:
+            type: array
+            maxItems: 20
+            items:
+              type: string
+          deprecated: true
+        - name: exclude_ingredient_id
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            maxItems: 20
+          explode: true
+        - name: exclude_allergen_id
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            maxItems: 20
+          explode: true
       responses:
         "200":
-          description: "Успешный ответ"
+          description: Успешный ответ
           content:
-            "application/json":
+            application/json:
               schema:
-                type: "object"
+                type: object
                 properties:
                   items:
-                    type: "array"
+                    type: array
                     items:
-                      "$ref": "#/components/schemas/Dish"
+                      $ref: "#/components/schemas/Dish"
                   has_more:
-                    type: "boolean"
-                required: ["items","has_more"]
+                    type: boolean
+                required:
+                  - items
+                  - has_more
         default:
-          description: "Ошибка запроса"
+          description: Ошибка запроса
           content:
-            "application/json":
+            application/json:
               schema:
-                "$ref": "#/components/schemas/Error"
+                $ref: "#/components/schemas/Error"
   "/dishes/{id}":
     get:
       summary: Открыть карточку блюда
@@ -713,61 +766,107 @@ paths:
       responses:
         "204": {description: "Запись удалена"}
         "409": {description: "Запись используется или её версия устарела"}
-  "/admin/dishes":
+  /admin/dishes:
     get:
       summary: Список блюд для редактора
       operationId: listAdminDishes
-      security: [{session: []}]
+      security:
+        - session: []
       parameters:
-        - {name: page, in: query, schema: {type: integer, minimum: 1}}
-        - {name: q, in: query, schema: {type: string}}
-        - {name: category, in: query, schema: {type: integer, minimum: 1}}
-        - {name: visibility, in: query, schema: {enum: [visible, hidden]}}
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: visibility
+          in: query
+          schema:
+            enum:
+              - visible
+              - hidden
+        - name: exclude_ingredient_id
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            maxItems: 20
+          explode: true
+        - name: exclude_allergen_id
+          in: query
+          schema:
+            type: array
+            items:
+              type: integer
+              minimum: 1
+            maxItems: 20
+          explode: true
       responses:
         "200":
-          description: "Страница блюд"
+          description: Страница блюд
           content:
             application/json:
               schema:
                 type: object
-                required: [items, has_more]
+                required:
+                  - items
+                  - has_more
                 properties:
-                  items: {type: array, items: {$ref: "#/components/schemas/Dish"}}
-                  has_more: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Dish"
+                  has_more:
+                    type: boolean
     post:
       summary: Создать блюдо
-      operationId: "createdishes"
-      security: [{"session":[]}]
+      operationId: createdishes
+      security:
+        - session: []
       parameters:
         - name: Idempotency-Key
           in: header
           description: Повтор того же запроса с тем же ключом возвращает ID ранее созданного блюда.
-          schema: {type: string, format: uuid}
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
-          "application/json":
+          application/json:
             schema:
-              "$ref": "#/components/schemas/DishInput"
+              $ref: "#/components/schemas/DishInput"
       responses:
         "200":
-          description: "Успешный ответ"
+          description: Успешный ответ
           content:
-            "application/json":
+            application/json:
               schema:
-                type: "object"
+                type: object
                 properties:
                   id:
-                    type: "integer"
+                    type: integer
                     minimum: 1
-                required: ["id"]
-        "409": {description: "Ключ ранее использован с другими данными"}
+                required:
+                  - id
+        "409":
+          description: Ключ ранее использован с другими данными
         default:
-          description: "Ошибка запроса"
+          description: Ошибка запроса
           content:
-            "application/json":
+            application/json:
               schema:
-                "$ref": "#/components/schemas/Error"
+                $ref: "#/components/schemas/Error"
   "/admin/dishes/{id}":
     get:
       summary: Получить блюдо в редакторе
@@ -927,16 +1026,19 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
-  "/ingredients":
+  /ingredients:
     get:
       summary: Список ингредиентов видимых блюд
       operationId: listIngredients
       responses:
         "200":
-          description: "Список ингредиентов"
+          description: Идентификаторы и названия для фильтра
           content:
             application/json:
-              schema: {type: array, items: {type: string}}
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FilterOption"
   "/admin/review-dishes":
     get:
       summary: Блюда для фильтра отзывов
@@ -1001,13 +1103,954 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  /allergens:
+    get:
+      operationId: listAllergens
+      summary: Получить заявленные аллергены видимых блюд
+      responses:
+        "200":
+          description: Идентификаторы и названия для фильтра
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FilterOption"
+  /admin/recipes:
+    get:
+      operationId: listRecipes
+      summary: Категории продуктов и аллергены
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Категории продуктов и аллергены
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipes"
+  /admin/quality:
+    get:
+      operationId: listQuality
+      summary: Категории проблем и блюда
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Категории проблем и блюда
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quality"
+  /admin/dishes/{id}/recipe:
+    put:
+      operationId: saveRecipe
+      summary: Заменить состав целиком или очистить пустым списком
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecipeInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getDishRecipe
+      summary: Состав блюда
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryID"
+      responses:
+        "200":
+          description: Состав блюда
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  "/admin/ingredient-categories":
+    post:
+      operationId: createIngredientCategory
+      summary: Создать категорию продуктов
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DirectoryInput"}
+      responses:
+        "200": {$ref: "#/components/responses/Saved"}
+        default: {$ref: "#/components/responses/ManagementError"}
+  /admin/ingredient-categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateIngredientCategory
+      summary: Изменить категорию продуктов
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DirectoryInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteIngredientCategory
+      summary: Удалить категорию продуктов
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getIngredientCategoryDetail
+      summary: Категория продуктов
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Категория продуктов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryEntry"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  "/admin/allergens":
+    post:
+      operationId: createAllergen
+      summary: Создать аллерген
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DirectoryInput"}
+      responses:
+        "200": {$ref: "#/components/responses/Saved"}
+        default: {$ref: "#/components/responses/ManagementError"}
+  /admin/allergens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateAllergen
+      summary: Изменить аллерген
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DirectoryInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteAllergen
+      summary: Удалить аллерген
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getAllergenDetail
+      summary: Аллерген
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Аллерген
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryEntry"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/ingredients:
+    post:
+      operationId: createIngredient
+      summary: Создать ингредиент
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngredientInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: pageIngredient
+      summary: Ингредиент — список по 20 записей
+      security:
+        - session: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+      responses:
+        "200":
+          description: Ингредиент — список по 20 записей
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngredientPage"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/ingredients/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateIngredient
+      summary: Изменить ингредиент
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/IngredientInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteIngredient
+      summary: Удалить ингредиент
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getIngredientDetail
+      summary: Ингредиент
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Ингредиент
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ingredient"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  "/admin/quality-categories":
+    post:
+      operationId: createQualityCategory
+      summary: Создать категорию проблем
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DirectoryInput"}
+      responses:
+        "200": {$ref: "#/components/responses/Saved"}
+        default: {$ref: "#/components/responses/ManagementError"}
+  /admin/quality-categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateQualityCategory
+      summary: Изменить категорию проблем
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DirectoryInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteQualityCategory
+      summary: Удалить категорию проблем
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getQualityCategoryDetail
+      summary: Категория проблем
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Категория проблем
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryEntry"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/quality-issues:
+    post:
+      operationId: createQualityIssue
+      summary: Создать проблему
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: pageIssue
+      summary: Проблема — список по 20 записей
+      security:
+        - session: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: status
+          in: query
+          schema:
+            enum:
+              - new
+              - in_progress
+              - resolved
+      responses:
+        "200":
+          description: Проблема — список по 20 записей
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuePage"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/quality-issues/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateQualityIssue
+      summary: Изменить проблему
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/IssueInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteQualityIssue
+      summary: Удалить проблему
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getIssueDetail
+      summary: Проблема
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Проблема
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Issue"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/quality-actions:
+    post:
+      operationId: createQualityAction
+      summary: Создать мероприятие
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionInput"
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: pageAction
+      summary: Мероприятие — список по 20 записей
+      security:
+        - session: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: view
+          in: query
+          schema:
+            enum:
+              - active
+              - overdue
+              - archive
+            default: active
+      responses:
+        "200":
+          description: Мероприятие — список по 20 записей
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionPage"
+        default:
+          $ref: "#/components/responses/ManagementError"
+  /admin/quality-actions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/EntryID"
+    put:
+      operationId: updateQualityAction
+      summary: Изменить мероприятие
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ActionInput"
+                - required:
+                    - version
+      responses:
+        "200":
+          $ref: "#/components/responses/Saved"
+        default:
+          $ref: "#/components/responses/ManagementError"
+    delete:
+      operationId: deleteQualityAction
+      summary: Удалить мероприятие
+      security:
+        - session: []
+      parameters:
+        - $ref: "#/components/parameters/EntryVersion"
+      responses:
+        "204":
+          description: Запись удалена
+        default:
+          $ref: "#/components/responses/ManagementError"
+    get:
+      operationId: getActionDetail
+      summary: Мероприятие
+      security:
+        - session: []
+      responses:
+        "200":
+          description: Мероприятие
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Action"
+        default:
+          $ref: "#/components/responses/ManagementError"
 components:
+  parameters:
+    EntryID: {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+    EntryVersion: {name: version, in: query, required: true, schema: {type: integer, minimum: 1}}
+  responses:
+    Saved:
+      description: Запись сохранена
+      content:
+        application/json:
+          schema: {type: object, required: [id], properties: {id: {type: integer}}}
+    ManagementError:
+      description: Ошибка данных, доступа, версии или связанных записей
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
   securitySchemes:
     session:
       type: "apiKey"
       in: "cookie"
       name: "reviews_session"
   schemas:
+    IssuePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IssueSummary"
+        has_more:
+          type: boolean
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+      required:
+        - items
+        - has_more
+        - counts
+    ActionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Action"
+        has_more:
+          type: boolean
+      required:
+        - items
+        - has_more
+    IngredientPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ingredient"
+        has_more:
+          type: boolean
+      required:
+        - items
+        - has_more
+    IssueSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        dish_id:
+          type: integer
+          minimum: 1
+        status:
+          enum:
+            - new
+            - in_progress
+            - resolved
+        priority:
+          enum:
+            - low
+            - medium
+            - high
+        review_count:
+          type: integer
+      required:
+        - id
+        - name
+        - dish_id
+        - status
+        - priority
+        - review_count
+    Issue:
+      allOf:
+        - $ref: "#/components/schemas/IssueInput"
+        - type: object
+          required:
+            - id
+            - version
+            - actions
+            - reviews
+            - created_at
+            - resolved_at
+            - ratings
+            - locked
+          properties:
+            id:
+              type: integer
+            created_at:
+              type: string
+              format: date-time
+            resolved_at:
+              type:
+                - string
+                - "null"
+              format: date-time
+            reviews:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  rating:
+                    type: integer
+                  body:
+                    type: string
+                  created_at:
+                    type: string
+                    format: date-time
+                  changed:
+                    type: boolean
+                  content_version:
+                    type: integer
+                    minimum: 1
+                required:
+                  - id
+                  - rating
+                  - body
+                  - created_at
+                  - changed
+                  - content_version
+            actions:
+              type: array
+              items:
+                $ref: "#/components/schemas/Action"
+            ratings:
+              type:
+                - object
+                - "null"
+              description: Оценки за 30 дней до решения и первые 30 дней после
+              properties:
+                before_average:
+                  type:
+                    - number
+                    - "null"
+                before_count:
+                  type: integer
+                after_average:
+                  type:
+                    - number
+                    - "null"
+                after_count:
+                  type: integer
+            locked:
+              type: boolean
+            ever_resolved:
+              type: boolean
+    Action:
+      allOf:
+        - $ref: "#/components/schemas/ActionInput"
+        - properties:
+            id:
+              type: integer
+              minimum: 1
+            completed_at:
+              type:
+                - string
+                - "null"
+              format: date-time
+            completed_by:
+              type:
+                - integer
+                - "null"
+            completed_name:
+              type:
+                - string
+                - "null"
+            overdue:
+              type: boolean
+            issue_name:
+              type: string
+            dish_name:
+              type: string
+          required:
+            - id
+            - version
+    Recipe:
+      allOf:
+        - $ref: "#/components/schemas/RecipeInput"
+        - properties:
+            id:
+              type: integer
+              minimum: 1
+            name:
+              type: string
+            visible:
+              type: boolean
+            recipe:
+              type: array
+              items:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  unit:
+                    enum:
+                      - g
+                      - ml
+                      - pcs
+                  allergen_ids:
+                    type: array
+                    items:
+                      type: integer
+                      minimum: 1
+                required:
+                  - name
+                  - unit
+                  - allergen_ids
+          required:
+            - id
+            - name
+            - visible
+    Ingredient:
+      allOf:
+        - $ref: "#/components/schemas/IngredientInput"
+        - properties:
+            id:
+              type: integer
+              minimum: 1
+            dishes:
+              type: array
+              items:
+                type: string
+          required:
+            - id
+            - version
+    DirectoryEntry:
+      allOf:
+        - $ref: "#/components/schemas/DirectoryInput"
+        - properties:
+            id:
+              type: integer
+              minimum: 1
+          required:
+            - id
+            - version
+    FilterOption:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+      required:
+        - id
+        - name
+    DirectoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string}
+        version: {type: integer, minimum: 1}
+    Directory:
+      type: array
+      items:
+        allOf:
+          - $ref: "#/components/schemas/DirectoryInput"
+          - {properties: {id: {type: integer}}, required: [id, version]}
+    IngredientInput:
+      type: object
+      required: [name, unit, allergen_ids]
+      properties:
+        version: {type: integer, minimum: 1}
+        name: {type: string, minLength: 1, maxLength: 120}
+        category_id: {type: [integer, "null"], minimum: 0, description: "0 или null для продукта без категории"}
+        unit: {enum: [g, ml, pcs]}
+        allergen_ids: {type: array, uniqueItems: true, items: {type: integer, minimum: 1}}
+    RecipeInput:
+      type: object
+      required:
+        - version
+        - recipe
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        recipe:
+          type: array
+          items:
+            type: object
+            required:
+              - ingredient_id
+              - quantity
+              - ingredient_version
+            properties:
+              ingredient_id:
+                type: integer
+                minimum: 1
+              quantity:
+                type: string
+                description: Положительное количество до трёх десятичных знаков. Пустая строка сохраняет ранее неизвестное количество.
+                pattern: ^([0-9]{1,6}([.][0-9]{1,3})?)?$
+              ingredient_version:
+                type: integer
+                minimum: 1
+    Recipes:
+      type: object
+      properties:
+        categories:
+          $ref: "#/components/schemas/Directory"
+        allergens:
+          $ref: "#/components/schemas/Directory"
+      required:
+        - categories
+        - allergens
+    IssueInput:
+      type: object
+      required:
+        - name
+        - dish_id
+        - category_id
+        - priority
+        - status
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+        dish_id:
+          type: integer
+          minimum: 1
+        category_id:
+          type: integer
+          minimum: 1
+        priority:
+          enum:
+            - low
+            - medium
+            - high
+        status:
+          enum:
+            - new
+            - in_progress
+            - resolved
+        attach:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              content_version:
+                type: integer
+                minimum: 1
+            required:
+              - id
+              - content_version
+          description: Привязать или подтвердить редакцию
+        detach:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          uniqueItems: true
+    ActionInput:
+      type: object
+      required: [name, issue_id, deadline, status]
+      properties:
+        version: {type: integer, minimum: 1}
+        name: {type: string, minLength: 1, maxLength: 120}
+        issue_id: {type: integer, minimum: 1}
+        deadline: {type: string, format: date}
+        status: {enum: [planned, in_progress, done]}
+        result: {type: string, description: "Обязателен для выполненного мероприятия"}
+    Quality:
+      type: object
+      properties:
+        categories:
+          $ref: "#/components/schemas/Directory"
+        dishes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FilterOption"
+      required:
+        - categories
+        - dishes
     RatingAggregate:
       type: "object"
       required: ["average_rating","rating_count"]
@@ -1082,18 +2125,53 @@ components:
     ManagedReview:
       allOf:
         - $ref: "#/components/schemas/Review"
-        - type: "object"
-          required: ["dish_id","dish_name","dish_visible","publication_state","version","moderation_reason","archived_at","resubmitted","submitted_at"]
+        - type: object
+          required:
+            - dish_id
+            - dish_name
+            - dish_visible
+            - publication_state
+            - version
+            - moderation_reason
+            - archived_at
+            - resubmitted
+            - submitted_at
+            - content_version
           properties:
-            dish_id: {type: "integer", minimum: 1}
-            dish_name: {type: "string"}
-            dish_visible: {type: boolean}
-            publication_state: {enum: ["pending","published","hidden","archived","removed"]}
-            resubmitted: {type: boolean}
-            submitted_at: {type: string, format: date-time}
-            version: {type: "integer", minimum: 1}
-            moderation_reason: {type: ["string","null"]}
-            archived_at: {type: ["string","null"], format: "date-time"}
+            dish_id:
+              type: integer
+              minimum: 1
+            dish_name:
+              type: string
+            dish_visible:
+              type: boolean
+            publication_state:
+              enum:
+                - pending
+                - published
+                - hidden
+                - archived
+                - removed
+            resubmitted:
+              type: boolean
+            submitted_at:
+              type: string
+              format: date-time
+            version:
+              type: integer
+              minimum: 1
+            moderation_reason:
+              type:
+                - string
+                - "null"
+            archived_at:
+              type:
+                - string
+                - "null"
+              format: date-time
+            content_version:
+              type: integer
+              minimum: 1
     ReviewChange:
       type: "object"
       additionalProperties: false
@@ -1135,33 +2213,45 @@ components:
           type: "string"
       required: ["id","name"]
     DishInput:
-      type: "object"
+      type: object
       properties:
-        version: {type: integer, minimum: 1}
-        visible: {type: boolean}
+        version:
+          type: integer
+          minimum: 1
+        visible:
+          type: boolean
         category_id:
-          type: "integer"
+          type: integer
           minimum: 1
         name:
-          type: "string"
+          type: string
         description:
-          type: "string"
-        ingredients:
-          type: "string"
+          type: string
         price:
-          type: "string"
+          type: string
         portion:
-          type: ["string","null"]
+          type:
+            - string
+            - "null"
         unit:
-          enum: ["g","ml",null]
+          enum:
+            - g
+            - ml
+            - null
         aliases:
-          type: "array"
+          type: array
           items:
-            type: "string"
-      required: ["category_id","name","price"]
+            type: string
+        recipe:
+          $ref: "#/components/schemas/RecipeInput/properties/recipe"
+      required:
+        - category_id
+        - name
+        - price
     Dish:
       type: "object"
       properties:
+        allergens: {type: array, items: {type: string}}
         version: {type: integer, minimum: 1}
         visible: {type: boolean}
         category_id:

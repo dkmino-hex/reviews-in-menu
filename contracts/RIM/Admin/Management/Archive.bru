@@ -1,0 +1,15 @@
+meta {
+  name: Archive
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseURL}}/admin/quality-actions?view=archive&page={{page}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

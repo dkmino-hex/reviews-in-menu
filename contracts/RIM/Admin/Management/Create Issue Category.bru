@@ -1,0 +1,23 @@
+meta {
+  name: Create Issue Category
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseURL}}/admin/quality-categories
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Температура подачи"}
+}
+
+assert {
+  res.status: eq 200
+}

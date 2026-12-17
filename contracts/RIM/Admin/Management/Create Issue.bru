@@ -1,0 +1,23 @@
+meta {
+  name: Create Issue
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseURL}}/admin/quality-issues
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Блюдо остыло","category_id":{{issueCategoryId}},"dish_id":{{dishId}},"status":"new","priority":"medium","attach":[{"id":{{reviewId}},"content_version":{{contentVersion}}}]}
+}
+
+assert {
+  res.status: eq 200
+}

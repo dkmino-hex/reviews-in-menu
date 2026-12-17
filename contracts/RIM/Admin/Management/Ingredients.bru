@@ -1,0 +1,15 @@
+meta {
+  name: Ingredients
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseURL}}/admin/ingredients?page={{page}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

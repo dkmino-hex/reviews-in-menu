@@ -1,0 +1,23 @@
+meta {
+  name: Finish Action
+  type: http
+  seq: 11
+}
+
+put {
+  url: {{baseURL}}/admin/quality-actions/{{actionId}}
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"version":{{actionVersion}},"name":"Проверить время подачи","issue_id":{{issueId}},"status":"done","deadline":"2027-01-15","result":"Время подачи сокращено"}
+}
+
+assert {
+  res.status: eq 200
+}

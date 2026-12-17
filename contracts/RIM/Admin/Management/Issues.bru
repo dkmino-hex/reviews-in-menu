@@ -1,0 +1,15 @@
+meta {
+  name: Issues
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseURL}}/admin/quality-issues?page={{page}}
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

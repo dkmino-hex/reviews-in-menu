@@ -1,0 +1,23 @@
+meta {
+  name: Plan Action
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseURL}}/admin/quality-actions
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Проверить время подачи","issue_id":{{issueId}},"status":"planned","deadline":"2027-01-15"}
+}
+
+assert {
+  res.status: eq 200
+}

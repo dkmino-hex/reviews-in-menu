@@ -1,0 +1,23 @@
+meta {
+  name: Resolve Issue
+  type: http
+  seq: 13
+}
+
+put {
+  url: {{baseURL}}/admin/quality-issues/{{issueId}}
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"version":{{issueVersion}},"name":"Блюдо остыло","category_id":{{issueCategoryId}},"dish_id":{{dishId}},"status":"resolved","priority":"medium"}
+}
+
+assert {
+  res.status: eq 200
+}

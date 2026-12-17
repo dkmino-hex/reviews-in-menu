@@ -1,0 +1,23 @@
+meta {
+  name: Save Recipe
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseURL}}/admin/dishes/{{dishId}}/recipe
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"version":{{dishVersion}},"recipe":[{"ingredient_id": {{ingredientId}}, "ingredient_version": {{ingredientVersion}}, "quantity": "70"}]}
+}
+
+assert {
+  res.status: eq 200
+}

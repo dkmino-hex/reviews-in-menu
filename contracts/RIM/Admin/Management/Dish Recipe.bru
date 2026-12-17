@@ -1,0 +1,15 @@
+meta {
+  name: Dish Recipe
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseURL}}/admin/dishes/{{dishId}}/recipe
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+}

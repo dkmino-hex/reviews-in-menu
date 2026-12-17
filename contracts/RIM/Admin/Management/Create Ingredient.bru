@@ -1,0 +1,23 @@
+meta {
+  name: Create Ingredient
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseURL}}/admin/ingredients
+  body: json
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {"name":"Фета","unit":"g","allergen_ids":[{{allergenId}}]}
+}
+
+assert {
+  res.status: eq 200
+}
